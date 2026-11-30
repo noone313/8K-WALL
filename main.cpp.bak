@@ -1,0 +1,142 @@
+#include "MonitorManager.h"
+
+#include <timeapi.h>
+#include <chrono>
+#include <algorithm>
+
+// نقطة الدخول لتطبيق Win32 GUI (بدون نافذة Console سوداء)
+int WINAPI wWinMain(
+    _In_ HINSTANCE hInstance,
+    _In_opt_ HINSTANCE hPrevInstance,
+    _In_ LPWSTR lpCmdLine,
+    _In_ int nCmdShow)
+{
+    UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(lpCmdLine);
+    UNREFERENCED_PARAMETER(nCmdShow);
+
+    // تفعيل الوعي بدقة الشاشة (DPI Awareness) للحصول على الأبعاد الفيزيائية الحقيقية للشاشة
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    // تهيئة COM مطلوبة لـ Media Foundation و WIC و Direct2D
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(hr))
+    {
+        MessageBoxW(nullptr, L"فشل تهيئة COM.", L"خطأ في التهيئة", MB_OK | MB_ICONERROR);
+        return -1;
+    }
+
+    // رفع دقة مؤقت Sleep في ويندوز إلى 1 مللي ثانية
+    timeBeginPeriod(1);
+
+    // المرحلة 2-أ: إنشاء WaitableTimer عالي الدقة بدلاً من حلقة Sleep + YieldProcessor
+    // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION متاح منذ Windows 10 1803+، ويعطي دقة أقل من 1 مللي ثانية
+    // مع استهلاك CPU أقل بكثير من حلقة الانتظار المشغول (Busy-Wait).
+    HANDLE hTimer = CreateWaitableTimerExW(
+        nullptr,
+        nullptr,
+        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+        TIMER_ALL_ACCESS
+    );
+
+    // خطة بديلة لأنظمة أقدم من Windows 10 1803 لا تدعم HIGH_RESOLUTION
+    if (!hTimer)
+    {
+        hTimer = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+    }
+
+    MonitorManager manager;
+    if (!manager.Initialize(hInstance))
+    {
+        if (hTimer)
+        {
+            CloseHandle(hTimer);
+        }
+        timeEndPeriod(1);
+        CoUninitialize();
+        return -1;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    auto previousTime = Clock::now();
+    MSG msg = {};
+    bool quitRequested = false;
+
+    // حلقة الرسائل والرسم الرئيسية
+    while (!quitRequested && manager.IsRunning())
+    {
+        // معالجة جميع رسائل ويندوز المنتظرة دون حجب التنفيذ
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (msg.message == WM_QUIT)
+            {
+                quitRequested = true;
+                break;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        if (quitRequested || !manager.IsRunning())
+        {
+            break;
+        }
+
+        // حساب معدل الإطارات المستهدف (يتغير تكيّفياً: 60 FPS نشط، 10 FPS خمول)
+        double targetFps = manager.GetTargetFps();
+        auto frameDuration = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(1.0 / targetFps)
+        );
+
+        auto frameStart = Clock::now();
+        float deltaTime = std::chrono::duration<float>(frameStart - previousTime).count();
+        previousTime = frameStart;
+
+        // تقييد deltaTime لمنع القفزات المفاجئة في الحركة
+        deltaTime = (std::min)(deltaTime, 0.1f);
+
+        // تحديث منطق الحركة ورسم الإطار الجديد (يتخطى الرسم تلقائياً عند الإيقاف المؤقت)
+        manager.Tick(deltaTime);
+
+        // مزامنة التوقيت عبر WaitableTimer عالي الدقة
+        if (hTimer)
+        {
+            auto frameTargetEnd = frameStart + frameDuration;
+            auto now = Clock::now();
+            if (now < frameTargetEnd)
+            {
+                auto remainingUs = std::chrono::duration_cast<std::chrono::microseconds>(frameTargetEnd - now).count();
+                if (remainingUs > 500)
+                {
+                    // القيمة السالبة تعني انتظاراً نسبياً (بوحدات 100 نانو ثانية)
+                    LARGE_INTEGER dueTime;
+                    dueTime.QuadPart = -(static_cast<LONGLONG>(remainingUs) * 10);
+                    if (SetWaitableTimer(hTimer, &dueTime, 0, nullptr, nullptr, FALSE))
+                    {
+                        // MsgWaitForMultipleObjects يسمح بمعالجة الرسائل أثناء الانتظار
+                        // بدلاً من WaitForSingleObject الذي يحجب الرسائل تماماً
+                        MsgWaitForMultipleObjects(1, &hTimer, FALSE, static_cast<DWORD>(remainingUs / 1000 + 2), QS_ALLINPUT);
+                    }
+                }
+            }
+        }
+        else
+        {
+            // بديل بسيط إذا فشل إنشاء WaitableTimer (نادر جداً)
+            Sleep(1);
+        }
+    }
+
+    // الإنهاء النظيف واستعادة سطح المكتب الأصلي
+    manager.Shutdown();
+
+    if (hTimer)
+    {
+        CloseHandle(hTimer);
+    }
+
+    timeEndPeriod(1);
+    CoUninitialize();
+
+    return static_cast<int>(msg.wParam);
+}
