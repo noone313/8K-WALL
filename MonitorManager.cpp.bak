@@ -1,0 +1,767 @@
+#include "MonitorManager.h"
+#include "VideoEngine.h"
+#include "WallpaperWindow.h"
+
+#include <commdlg.h>
+#include <gdiplus.h>
+#include <shellapi.h>
+
+#include <algorithm>
+
+MonitorManager::~MonitorManager()
+{
+    Shutdown();
+}
+
+bool MonitorManager::Initialize(HINSTANCE hInstance)
+{
+    m_hInstance = hInstance;
+    m_cleanedUp = false;
+
+    // حفظ خلفية سطح المكتب الأصلية قبل التعديل لاستعادتها عند الإغلاق
+    SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, m_originalWallpaper, 0);
+
+    // 1. تحميل إعدادات settings.json بجانب ملف الـ exe
+    m_settingsManager.Load(m_settings);
+
+    // 2. تهيئة GDI+ لمرة واحدة على مستوى التطبيق (لدعم نمط الدائرة والبديل الاحتياطي)
+    Gdiplus::GdiplusStartupInput gdiplusStartupInput;
+    if (Gdiplus::GdiplusStartup(&m_gdiplusToken, &gdiplusStartupInput, nullptr) != Gdiplus::Ok)
+    {
+        MessageBoxW(nullptr, L"فشل تهيئة مكتبة GDI+.", L"خطأ في التهيئة", MB_OK | MB_ICONERROR);
+        return false;
+    }
+    m_gdiplusStarted = true;
+
+    // 3. تهيئة مصنع Direct2D لمرة واحدة لجميع الشاشات
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf())))
+    {
+        MessageBoxW(nullptr, L"فشل تهيئة Direct2D.", L"خطأ في التهيئة", MB_OK | MB_ICONERROR);
+        Shutdown();
+        return false;
+    }
+
+    // 4. تسجيل رسالة TaskbarCreated لاكتشاف إعادة تشغيل explorer.exe
+    m_wmTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+
+    // 5. إنشاء نافذة التحكم العليا المخفية
+    if (!CreateControllerWindow(hInstance))
+    {
+        MessageBoxW(nullptr, L"فشل إنشاء نافذة التحكم الرئيسية.", L"خطأ في التهيئة", MB_OK | MB_ICONERROR);
+        Shutdown();
+        return false;
+    }
+
+    // 6. تهيئة مراقب الأداء (قفل الشاشة، ملء الشاشة، البطارية، الخمول)
+    m_performanceManager.Initialize(m_controllerHwnd);
+
+    // 7. إيجاد نافذة WorkerW وإنشاء نوافذ الشاشات
+    if (!FindWorkerW())
+    {
+        MessageBoxW(
+            nullptr,
+            L"تعذر العثور على نافذة WorkerW خلف سطح المكتب.\nتأكد من تشغيل مستكشف ويندوز (explorer.exe).",
+            L"خطأ في دمج سطح المكتب",
+            MB_OK | MB_ICONERROR
+        );
+        Shutdown();
+        return false;
+    }
+
+    if (!RebuildWallpapers())
+    {
+        MessageBoxW(nullptr, L"فشل إنشاء نوافذ الخلفية للشاشات.", L"خطأ في النافذة", MB_OK | MB_ICONERROR);
+        Shutdown();
+        return false;
+    }
+
+    // تسجيل اختصار الخروج العالمي (Ctrl + Alt + Q) وإضافة أيقونة شريط النظام
+    m_hotKeyRegistered = (RegisterHotKey(m_controllerHwnd, HOTKEY_EXIT_ID, MOD_CONTROL | MOD_ALT, 'Q') != FALSE);
+    AddTrayIcon();
+
+    m_running = true;
+    return true;
+}
+
+bool MonitorManager::CreateControllerWindow(HINSTANCE hInstance)
+{
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(WNDCLASSEXW);
+    wc.lpfnWndProc = MonitorManager::ControllerWindowProc;
+    wc.hInstance = hInstance;
+    wc.lpszClassName = L"LiveWallpaperControllerClass";
+
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+    {
+        return false;
+    }
+
+    // ملاحظة Win32 مهمة: نافذة تحكم عليا مخفية (وليست HWND_MESSAGE)
+    // لأن رسائل البث مثل WM_DISPLAYCHANGE و TaskbarCreated لا تصل إلى نوافذ HWND_MESSAGE أو النوافذ الأبناء.
+    m_controllerHwnd = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        wc.lpszClassName,
+        L"LiveWallpaperController",
+        WS_POPUP,
+        0, 0, 0, 0,
+        nullptr,
+        nullptr,
+        hInstance,
+        this
+    );
+
+    return m_controllerHwnd != nullptr;
+}
+
+void MonitorManager::DestroyControllerWindow()
+{
+    if (m_controllerHwnd && IsWindow(m_controllerHwnd))
+    {
+        if (m_hotKeyRegistered)
+        {
+            UnregisterHotKey(m_controllerHwnd, HOTKEY_EXIT_ID);
+            m_hotKeyRegistered = false;
+        }
+        RemoveTrayIcon();
+        m_performanceManager.Shutdown();
+        DestroyWindow(m_controllerHwnd);
+        m_controllerHwnd = nullptr;
+    }
+}
+
+bool MonitorManager::FindWorkerW()
+{
+    m_workerW = nullptr;
+    m_progman = FindWindowW(L"Progman", nullptr);
+    if (!m_progman)
+    {
+        return false;
+    }
+
+    // إرسال 0x052C لفصل طبقة أيقونات سطح المكتب وإنشاء WorkerW الخلفية
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(m_progman, 0x052C, 0x0000000D, 0x00000001, SMTO_NORMAL, 1000, &result);
+
+    HWND workerW = nullptr;
+    EnumWindows([](HWND topHandle, LPARAM lParam) -> BOOL
+    {
+        HWND shellView = FindWindowExW(topHandle, nullptr, L"SHELLDLL_DefView", nullptr);
+        if (shellView != nullptr)
+        {
+            HWND* outWorkerW = reinterpret_cast<HWND*>(lParam);
+            *outWorkerW = FindWindowExW(nullptr, topHandle, L"WorkerW", nullptr);
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&workerW));
+
+    // خطة بديلة لتوافق Windows 11 24H2+
+    if (!workerW)
+    {
+        workerW = FindWindowExW(m_progman, nullptr, L"WorkerW", nullptr);
+    }
+
+    m_workerW = workerW;
+    return m_workerW != nullptr;
+}
+
+void MonitorManager::EnumerateMonitors()
+{
+    m_monitors.clear();
+    m_virtualBounds = {};
+
+    EnumDisplayMonitors(
+        nullptr,
+        nullptr,
+        [](HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) -> BOOL
+        {
+            UNREFERENCED_PARAMETER(hdcMonitor);
+            UNREFERENCED_PARAMETER(lprcMonitor);
+
+            auto* list = reinterpret_cast<std::vector<MonitorInfo>*>(dwData);
+            MONITORINFOEXW mi = {};
+            mi.cbSize = sizeof(MONITORINFOEXW);
+            if (GetMonitorInfoW(hMonitor, &mi))
+            {
+                MonitorInfo info;
+                info.handle = hMonitor;
+                info.bounds = mi.rcMonitor;
+                info.isPrimary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+                info.deviceName = mi.szDevice;
+                list->push_back(std::move(info));
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&m_monitors)
+    );
+
+    if (m_monitors.empty())
+    {
+        MonitorInfo fallback;
+        fallback.bounds = { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
+        fallback.isPrimary = true;
+        m_monitors.push_back(fallback);
+    }
+
+    // حساب المستطيل الافتراضي الجامع لجميع الشاشات (يُستخدم في وضع Span)
+    m_virtualBounds = m_monitors[0].bounds;
+    for (size_t i = 1; i < m_monitors.size(); ++i)
+    {
+        UnionRect(&m_virtualBounds, &m_virtualBounds, &m_monitors[i].bounds);
+    }
+}
+
+void MonitorManager::DestroyWallpapers()
+{
+    for (auto& win : m_windows)
+    {
+        if (win)
+        {
+            win->Shutdown();
+        }
+    }
+    m_windows.clear();
+
+    if (m_sharedVideoEngine)
+    {
+        m_sharedVideoEngine->Shutdown();
+        m_sharedVideoEngine.reset();
+    }
+
+    for (auto& eng : m_perMonitorEngines)
+    {
+        if (eng)
+        {
+            eng->Shutdown();
+        }
+    }
+    m_perMonitorEngines.clear();
+}
+
+bool MonitorManager::RebuildWallpapers()
+{
+    DestroyWallpapers();
+
+    if (!m_workerW || !IsWindow(m_workerW))
+    {
+        if (!FindWorkerW())
+        {
+            return false;
+        }
+    }
+
+    EnumerateMonitors();
+
+    bool wantVideo = m_settings.useVideoMode && !m_settings.videoPath.empty();
+
+    // تجهيز محركات الفيديو وفق وضع الشاشات المختار
+    if (wantVideo && (m_settings.displayMode == DisplayMode::Span || m_settings.displayMode == DisplayMode::Clone))
+    {
+        auto sharedEng = std::make_shared<VideoEngine>();
+        if (sharedEng->Initialize(m_settings.videoPath, m_settings.muted))
+        {
+            sharedEng->SetPaused(m_isPausedByPerformance);
+            m_sharedVideoEngine = std::move(sharedEng);
+        }
+    }
+
+    bool anyCreated = false;
+    for (size_t i = 0; i < m_monitors.size(); ++i)
+    {
+        std::shared_ptr<VideoEngine> windowEngine;
+        if (wantVideo)
+        {
+            if (m_settings.displayMode == DisplayMode::PerMonitor)
+            {
+                std::wstring path = (i < m_settings.perMonitorVideos.size() && !m_settings.perMonitorVideos[i].empty())
+                    ? m_settings.perMonitorVideos[i]
+                    : m_settings.videoPath;
+
+                auto perEng = std::make_shared<VideoEngine>();
+                if (perEng->Initialize(path, m_settings.muted))
+                {
+                    perEng->SetPaused(m_isPausedByPerformance);
+                    m_perMonitorEngines.push_back(perEng);
+                    windowEngine = perEng;
+                }
+            }
+            else
+            {
+                windowEngine = m_sharedVideoEngine;
+            }
+        }
+
+        bool useVideoForWindow = wantVideo && (windowEngine != nullptr);
+
+        auto window = std::make_unique<WallpaperWindow>();
+        if (window->Initialize(
+            m_hInstance,
+            m_workerW,
+            m_d2dFactory.Get(),
+            m_monitors[i].bounds,
+            m_virtualBounds,
+            m_settings.displayMode,
+            useVideoForWindow,
+            windowEngine))
+        {
+            m_windows.push_back(std::move(window));
+            anyCreated = true;
+        }
+    }
+
+    return anyCreated;
+}
+
+void MonitorManager::ApplyPerformancePauseState(bool shouldPause)
+{
+    if (m_isPausedByPerformance == shouldPause)
+    {
+        return;
+    }
+
+    m_isPausedByPerformance = shouldPause;
+
+    if (m_sharedVideoEngine)
+    {
+        m_sharedVideoEngine->SetPaused(shouldPause);
+    }
+    for (auto& eng : m_perMonitorEngines)
+    {
+        if (eng)
+        {
+            eng->SetPaused(shouldPause);
+        }
+    }
+}
+
+void MonitorManager::Tick(float deltaTime)
+{
+    if (!m_running)
+    {
+        return;
+    }
+
+    // تحديث فحوصات الأداء (Fullscreen / Battery / Idle / SessionLock)
+    m_performanceManager.Update(m_settings);
+    bool shouldPause = m_performanceManager.ShouldPause(m_settings);
+    ApplyPerformancePauseState(shouldPause);
+
+    if (shouldPause)
+    {
+        return;
+    }
+
+    // فك تشفير وتحديث إطار الفيديو مرة واحدة فقط للمحرك المشترك (Span / Clone) أو لكل محرك مستقل
+    if (m_sharedVideoEngine)
+    {
+        m_sharedVideoEngine->TickFrame();
+    }
+    for (auto& eng : m_perMonitorEngines)
+    {
+        if (eng)
+        {
+            eng->TickFrame();
+        }
+    }
+
+    for (auto& win : m_windows)
+    {
+        if (win)
+        {
+            win->Update(deltaTime);
+            win->Render();
+        }
+    }
+}
+
+void MonitorManager::AddTrayIcon()
+{
+    if (!m_controllerHwnd || m_trayIconAdded)
+    {
+        return;
+    }
+
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(NOTIFYICONDATAW);
+    nid.hWnd = m_controllerHwnd;
+    nid.uID = TRAY_ICON_ID;
+    nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    nid.uCallbackMessage = WM_TRAYICON;
+    nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wcscpy_s(nid.szTip, L"LiveWallpaperMVP - انقر بزر الفأرة الأيمن للقائمة");
+
+    if (Shell_NotifyIconW(NIM_ADD, &nid))
+    {
+        m_trayIconAdded = true;
+    }
+}
+
+void MonitorManager::RemoveTrayIcon()
+{
+    if (!m_trayIconAdded || !m_controllerHwnd)
+    {
+        return;
+    }
+
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(NOTIFYICONDATAW);
+    nid.hWnd = m_controllerHwnd;
+    nid.uID = TRAY_ICON_ID;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+    m_trayIconAdded = false;
+}
+
+void MonitorManager::ShowTrayContextMenu()
+{
+    if (!m_controllerHwnd)
+    {
+        return;
+    }
+
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu)
+    {
+        return;
+    }
+
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (!m_settings.useVideoMode ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_MODE_CIRCLE,
+        L"نمط الدائرة المتحركة (افتراضي)"
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.useVideoMode ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_MODE_VIDEO,
+        L"نمط الفيديو (MP4 / WMV)"
+    );
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CHOOSE_VIDEO, L"اختيار ملف فيديو...");
+
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.displayMode == DisplayMode::Span ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_DISPLAY_SPAN,
+        L"وضع الشاشات: Span (ممتد)"
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.displayMode == DisplayMode::Clone ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_DISPLAY_CLONE,
+        L"وضع الشاشات: Clone (مكرر)"
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.displayMode == DisplayMode::PerMonitor ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_DISPLAY_PERMON,
+        L"وضع الشاشات: Per-Monitor (مستقل)"
+    );
+
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.muted ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_TOGGLE_MUTE,
+        L"كتم الصوت (Muted)"
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.pauseOnFullscreen ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_TOGGLE_PAUSE_FULLSCREEN,
+        L"إيقاف تلقائي عند Fullscreen"
+    );
+    AppendMenuW(
+        hMenu,
+        MF_STRING | (m_settings.pauseOnBattery ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_TOGGLE_PAUSE_BATTERY,
+        L"إيقاف عند البطارية"
+    );
+
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_RELOAD_SETTINGS, L"إعادة تحميل settings.json");
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT, L"خروج (Ctrl+Alt+Q)");
+
+    POINT pt = {};
+    GetCursorPos(&pt);
+
+    // إجراء Win32 ضروري حتى تُغلق القائمة تلقائياً عند النقر خارجها
+    SetForegroundWindow(m_controllerHwnd);
+    TrackPopupMenu(hMenu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, m_controllerHwnd, nullptr);
+    PostMessageW(m_controllerHwnd, WM_NULL, 0, 0);
+
+    DestroyMenu(hMenu);
+}
+
+bool MonitorManager::PromptForVideoFile(std::wstring& outPath) const
+{
+    wchar_t fileBuffer[MAX_PATH] = {};
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(OPENFILENAMEW);
+    ofn.hwndOwner = m_controllerHwnd;
+    ofn.lpstrFile = fileBuffer;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"Video Files (*.mp4;*.wmv)\0*.mp4;*.wmv\0All Files (*.*)\0*.*\0";
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+
+    if (GetOpenFileNameW(&ofn))
+    {
+        outPath = fileBuffer;
+        return true;
+    }
+    return false;
+}
+
+void MonitorManager::RestoreDesktopWallpaper()
+{
+    if (m_originalWallpaper[0] != L'\0')
+    {
+        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, m_originalWallpaper, SPIF_SENDCHANGE);
+    }
+
+    if (m_workerW && IsWindow(m_workerW))
+    {
+        RedrawWindow(m_workerW, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+
+    if (m_progman && IsWindow(m_progman))
+    {
+        RedrawWindow(m_progman, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+}
+
+void MonitorManager::Shutdown()
+{
+    if (m_cleanedUp)
+    {
+        return;
+    }
+    m_cleanedUp = true;
+    m_running = false;
+
+    DestroyWallpapers();
+    DestroyControllerWindow();
+    m_d2dFactory.Reset();
+
+    if (m_gdiplusStarted)
+    {
+        Gdiplus::GdiplusShutdown(m_gdiplusToken);
+        m_gdiplusStarted = false;
+    }
+
+    RestoreDesktopWallpaper();
+}
+
+LRESULT CALLBACK MonitorManager::ControllerWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    MonitorManager* self = nullptr;
+
+    if (uMsg == WM_NCCREATE)
+    {
+        auto* createStruct = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = reinterpret_cast<MonitorManager*>(createStruct->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        self->m_controllerHwnd = hwnd;
+    }
+    else
+    {
+        self = reinterpret_cast<MonitorManager*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+
+    if (self)
+    {
+        return self->HandleControllerMessage(uMsg, wParam, lParam);
+    }
+
+    return DefWindowProcW(hwnd, uMsg, wParam, lParam);
+}
+
+LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    // المرحلة 2-أ: عند إعادة تشغيل explorer.exe تصل رسالة TaskbarCreated
+    // نعيد إضافة Tray Icon ونشغّل مؤقتاً قصيراً لإعادة إيجاد WorkerW الجديدة وإعادة بناء النوافذ.
+    if (m_wmTaskbarCreated != 0 && uMsg == m_wmTaskbarCreated)
+    {
+        m_trayIconAdded = false;
+        AddTrayIcon();
+        SetTimer(m_controllerHwnd, TIMER_REBUILD_WORKERW, 500, nullptr);
+        return 0;
+    }
+
+    switch (uMsg)
+    {
+    case WM_TIMER:
+        if (wParam == TIMER_REBUILD_WORKERW)
+        {
+            KillTimer(m_controllerHwnd, TIMER_REBUILD_WORKERW);
+            if (FindWorkerW())
+            {
+                RebuildWallpapers();
+            }
+            return 0;
+        }
+        break;
+
+    case WM_DISPLAYCHANGE:
+        // المرحلة 2-أ + 2-ج: إعادة اكتشاف الشاشات وبناء النوافذ عند تغيير الدقة أو ترتيب الشاشات
+        RebuildWallpapers();
+        return 0;
+
+    case WM_WTSSESSION_CHANGE:
+        // المرحلة 2-د: إيقاف/استئناف عند قفل الجلسة (Win+L) أو فتحها
+        m_performanceManager.OnSessionChange(wParam);
+        return 0;
+
+    case WM_HOTKEY:
+        if (wParam == HOTKEY_EXIT_ID)
+        {
+            m_running = false;
+            PostQuitMessage(0);
+            return 0;
+        }
+        break;
+
+    case WM_TRAYICON:
+        if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU)
+        {
+            ShowTrayContextMenu();
+            return 0;
+        }
+        if (lParam == WM_LBUTTONDBLCLK)
+        {
+            m_running = false;
+            PostQuitMessage(0);
+            return 0;
+        }
+        break;
+
+    case WM_COMMAND:
+    {
+        UINT cmdId = LOWORD(wParam);
+        switch (cmdId)
+        {
+        case ID_TRAY_MODE_CIRCLE:
+            m_settings.useVideoMode = false;
+            m_settingsManager.Save(m_settings);
+            RebuildWallpapers();
+            return 0;
+
+        case ID_TRAY_MODE_VIDEO:
+        {
+            if (m_settings.videoPath.empty())
+            {
+                std::wstring chosenPath;
+                if (!PromptForVideoFile(chosenPath))
+                {
+                    return 0;
+                }
+                m_settings.videoPath = chosenPath;
+            }
+            m_settings.useVideoMode = true;
+            m_settingsManager.Save(m_settings);
+            RebuildWallpapers();
+            return 0;
+        }
+
+        case ID_TRAY_CHOOSE_VIDEO:
+        {
+            std::wstring chosenPath;
+            if (PromptForVideoFile(chosenPath))
+            {
+                m_settings.videoPath = chosenPath;
+                m_settings.useVideoMode = true;
+                m_settingsManager.Save(m_settings);
+                RebuildWallpapers();
+            }
+            return 0;
+        }
+
+        case ID_TRAY_DISPLAY_SPAN:
+            m_settings.displayMode = DisplayMode::Span;
+            m_settingsManager.Save(m_settings);
+            RebuildWallpapers();
+            return 0;
+
+        case ID_TRAY_DISPLAY_CLONE:
+            m_settings.displayMode = DisplayMode::Clone;
+            m_settingsManager.Save(m_settings);
+            RebuildWallpapers();
+            return 0;
+
+        case ID_TRAY_DISPLAY_PERMON:
+            m_settings.displayMode = DisplayMode::PerMonitor;
+            m_settingsManager.Save(m_settings);
+            RebuildWallpapers();
+            return 0;
+
+        case ID_TRAY_TOGGLE_MUTE:
+            m_settings.muted = !m_settings.muted;
+            m_settingsManager.Save(m_settings);
+            if (m_sharedVideoEngine)
+            {
+                m_sharedVideoEngine->SetMuted(m_settings.muted);
+            }
+            for (auto& eng : m_perMonitorEngines)
+            {
+                if (eng)
+                {
+                    eng->SetMuted(m_settings.muted);
+                }
+            }
+            return 0;
+
+        case ID_TRAY_TOGGLE_PAUSE_FULLSCREEN:
+            m_settings.pauseOnFullscreen = !m_settings.pauseOnFullscreen;
+            m_settingsManager.Save(m_settings);
+            return 0;
+
+        case ID_TRAY_TOGGLE_PAUSE_BATTERY:
+            m_settings.pauseOnBattery = !m_settings.pauseOnBattery;
+            m_settingsManager.Save(m_settings);
+            return 0;
+
+        case ID_TRAY_RELOAD_SETTINGS:
+            m_settingsManager.Load(m_settings);
+            RebuildWallpapers();
+            return 0;
+
+        case ID_TRAY_EXIT:
+            m_running = false;
+            PostQuitMessage(0);
+            return 0;
+
+        default:
+            break;
+        }
+        break;
+    }
+
+    case WM_QUERYENDSESSION:
+        return TRUE;
+
+    case WM_ENDSESSION:
+        if (wParam == TRUE)
+        {
+            Shutdown();
+        }
+        return 0;
+
+    case WM_CLOSE:
+        m_running = false;
+        PostQuitMessage(0);
+        return 0;
+
+    case WM_DESTROY:
+        m_running = false;
+        m_controllerHwnd = nullptr;
+        return 0;
+
+    default:
+        break;
+    }
+
+    return DefWindowProcW(m_controllerHwnd ? m_controllerHwnd : nullptr, uMsg, wParam, lParam);
+}

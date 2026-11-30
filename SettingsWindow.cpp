@@ -1,0 +1,489 @@
+#include "SettingsWindow.h"
+
+#include "StartupManager.h"
+#include "resource.h"
+
+#include <commdlg.h>
+#include <psapi.h>
+
+#include <algorithm>
+
+namespace
+{
+	constexpr wchar_t WINDOW_CLASS[] = L"LiveWallpaperSettingsWindowClass";
+	constexpr UINT_PTR MEMORY_TIMER_ID = 1;
+
+	HWND AddControl(HWND parent, const wchar_t* type, const wchar_t* text, DWORD style, int x, int y, int width, int height, int id)
+	{
+		return CreateWindowExW(
+			0,
+			type,
+			text,
+			WS_CHILD | WS_VISIBLE | style,
+			x,
+			y,
+			width,
+			height,
+			parent,
+			reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+			reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(parent, GWLP_HINSTANCE)),
+			nullptr
+		);
+	}
+}
+
+SettingsWindow::SettingsWindow(
+	HINSTANCE instance,
+	HWND owner,
+	const AppSettings& initialSettings,
+	const std::vector<SettingsMonitorInfo>& monitors,
+	ApplyCallback apply,
+	TogglePauseCallback togglePause)
+	: m_instance(instance),
+	  m_owner(owner),
+	  m_initialSettings(initialSettings),
+	  m_monitors(monitors),
+	  m_apply(std::move(apply)),
+	  m_togglePause(std::move(togglePause))
+{
+	m_monitorPaths = initialSettings.perMonitorVideos;
+}
+
+bool SettingsWindow::Show()
+{
+	if (m_hwnd && IsWindow(m_hwnd))
+	{
+		ShowWindow(m_hwnd, SW_SHOWNORMAL);
+		SetForegroundWindow(m_hwnd);
+		return true;
+	}
+
+	INITCOMMONCONTROLSEX controls = {};
+	controls.dwSize = sizeof(controls);
+	controls.dwICC = ICC_LISTVIEW_CLASSES;
+	if (!InitCommonControlsEx(&controls))
+	{
+		MessageBoxW(m_owner, L"Could not initialize the display list controls.", L"LiveWallpaperMVP", MB_OK | MB_ICONERROR);
+		return false;
+	}
+
+	StartupManager startupManager;
+	std::wstring startupError;
+	if (!startupManager.GetEnabled(m_initialStartupEnabled, startupError))
+	{
+		MessageBoxW(m_owner, startupError.c_str(), L"Startup setting error", MB_OK | MB_ICONERROR);
+		return false;
+	}
+
+	WNDCLASSEXW windowClass = {};
+	windowClass.cbSize = sizeof(windowClass);
+	windowClass.lpfnWndProc = WindowProc;
+	windowClass.hInstance = m_instance;
+	windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+	windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+	windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+	windowClass.lpszClassName = WINDOW_CLASS;
+	if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+	{
+		return false;
+	}
+
+	wchar_t windowTitle[128] = {};
+	if (LoadStringW(m_instance, IDS_SETTINGS_TITLE, windowTitle, static_cast<int>(_countof(windowTitle))) == 0)
+	{
+		wcscpy_s(windowTitle, L"LiveWallpaperMVP Settings");
+	}
+
+	m_hwnd = CreateWindowExW(
+		WS_EX_DLGMODALFRAME,
+		WINDOW_CLASS,
+		windowTitle,
+		WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+		CW_USEDEFAULT,
+		CW_USEDEFAULT,
+		700,
+		650,
+		nullptr,
+		nullptr,
+		m_instance,
+		this
+	);
+	if (!m_hwnd)
+	{
+		return false;
+	}
+
+	ShowWindow(m_hwnd, SW_SHOWNORMAL);
+	UpdateWindow(m_hwnd);
+	SetForegroundWindow(m_hwnd);
+	return true;
+}
+
+bool SettingsWindow::CreateControls()
+{
+	m_font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+	AddControl(m_hwnd, L"BUTTON", L"Video", BS_GROUPBOX, 12, 10, 660, 82, 100);
+	AddControl(m_hwnd, L"STATIC", L"Video file:", 0, 26, 42, 86, 22, 101);
+	m_videoPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 39, 374, 25, IDC_VIDEO_PATH);
+	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 498, 39, 78, 25, IDC_BROWSE_VIDEO);
+	AddControl(m_hwnd, L"BUTTON", L"Preview", BS_PUSHBUTTON, 582, 39, 78, 25, IDC_PREVIEW_VIDEO);
+
+	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 100, 660, 142, 0);
+	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX, 28, 124, 245, 24, IDC_STARTUP);
+	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 124, 220, 24, IDC_MUTED);
+	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 157, 275, 24, IDC_PAUSE_FULLSCREEN);
+	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 157, 270, 24, IDC_PAUSE_BATTERY);
+	AddControl(m_hwnd, L"BUTTON", L"Use video mode", BS_AUTOCHECKBOX, 28, 190, 245, 24, IDC_VIDEO_MODE);
+
+	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 250, 660, 270, 0);
+	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 274, 100, 22, 102);
+	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 270, 160, 100, IDC_DISPLAY_MODE);
+	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Span"));
+	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Clone"));
+	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"PerMonitor"));
+
+	m_monitorList = AddControl(
+		m_hwnd,
+		WC_LISTVIEWW,
+		L"",
+		LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER,
+		28,
+		306,
+		628,
+		150,
+		IDC_MONITOR_LIST
+	);
+	ListView_SetExtendedListViewStyle(m_monitorList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
+
+	LVCOLUMNW column = {};
+	column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+	column.pszText = const_cast<LPWSTR>(L"Display");
+	column.cx = 270;
+	ListView_InsertColumn(m_monitorList, 0, &column);
+	column.pszText = const_cast<LPWSTR>(L"Resolution");
+	column.cx = 120;
+	ListView_InsertColumn(m_monitorList, 1, &column);
+	column.pszText = const_cast<LPWSTR>(L"Video file");
+	column.cx = 230;
+	ListView_InsertColumn(m_monitorList, 2, &column);
+
+	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON, 28, 465, 260, 28, IDC_MONITOR_VIDEO);
+	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", 0, 310, 470, 200, 22, IDC_MEMORY);
+    wchar_t versionText[64] = {};
+    if (LoadStringW(m_instance, IDS_APP_VERSION, versionText, static_cast<int>(_countof(versionText))) == 0)
+    {
+        wcscpy_s(versionText, L"Version 1.0");
+    }
+	AddControl(m_hwnd, L"STATIC", versionText, 0, 530, 470, 135, 22, 103);
+
+	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON, 28, 535, 200, 30, IDC_TOGGLE_PAUSE);
+	AddControl(m_hwnd, L"BUTTON", L"Reset", BS_PUSHBUTTON, 325, 575, 90, 30, IDC_RESET);
+	AddControl(m_hwnd, L"BUTTON", L"Save", BS_DEFPUSHBUTTON, 465, 575, 90, 30, IDC_SAVE);
+	AddControl(m_hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 565, 575, 90, 30, IDC_CANCEL);
+	if (!m_videoPath || !m_displayMode || !m_monitorList || !m_memoryLabel || !m_pauseButton)
+	{
+		return false;
+	}
+
+	EnumChildWindows(
+		m_hwnd,
+		[](HWND control, LPARAM font) -> BOOL
+		{
+			SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(reinterpret_cast<HFONT>(font)), TRUE);
+			return TRUE;
+		},
+		reinterpret_cast<LPARAM>(m_font)
+	);
+
+	AppSettings initial = m_initialSettings;
+	PopulateControls(initial);
+	CheckDlgButton(m_hwnd, IDC_STARTUP, m_initialStartupEnabled ? BST_CHECKED : BST_UNCHECKED);
+	UpdateMonitorRows();
+	UpdatePauseButton();
+	UpdateMemoryLabel();
+	SetTimer(m_hwnd, MEMORY_TIMER_ID, 1000, nullptr);
+	return true;
+}
+
+void SettingsWindow::PopulateControls(const AppSettings& settings)
+{
+	SetWindowTextW(m_videoPath, settings.videoPath.c_str());
+	CheckDlgButton(m_hwnd, IDC_MUTED, settings.muted ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_PAUSE_FULLSCREEN, settings.pauseOnFullscreen ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_PAUSE_BATTERY, settings.pauseOnBattery ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, settings.useVideoMode ? BST_CHECKED : BST_UNCHECKED);
+
+	int selection = 1;
+	if (settings.displayMode == DisplayMode::Span)
+	{
+		selection = 0;
+	}
+	else if (settings.displayMode == DisplayMode::PerMonitor)
+	{
+		selection = 2;
+	}
+	SendMessageW(m_displayMode, CB_SETCURSEL, selection, 0);
+}
+
+bool SettingsWindow::ReadControls(AppSettings& settings) const
+{
+	const int length = GetWindowTextLengthW(m_videoPath);
+	std::wstring path(static_cast<size_t>(length) + 1, L'\0');
+	GetWindowTextW(m_videoPath, path.data(), length + 1);
+	path.resize(static_cast<size_t>(length));
+	settings.videoPath = std::move(path);
+
+	settings.muted = IsDlgButtonChecked(m_hwnd, IDC_MUTED) == BST_CHECKED;
+	settings.pauseOnFullscreen = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_FULLSCREEN) == BST_CHECKED;
+	settings.pauseOnBattery = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_BATTERY) == BST_CHECKED;
+	settings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+
+	const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
+	settings.displayMode = selection == 0 ? DisplayMode::Span :
+		selection == 2 ? DisplayMode::PerMonitor : DisplayMode::Clone;
+	settings.perMonitorVideos = m_monitorPaths;
+	return true;
+}
+
+void SettingsWindow::UpdateMonitorRows()
+{
+	ListView_DeleteAllItems(m_monitorList);
+	for (size_t i = 0; i < m_monitors.size(); ++i)
+	{
+		const auto& monitor = m_monitors[i];
+		std::wstring name = monitor.deviceName;
+		if (monitor.isPrimary)
+		{
+			name += L" (Primary)";
+		}
+
+		LVITEMW item = {};
+		item.mask = LVIF_TEXT;
+		item.iItem = static_cast<int>(i);
+		item.pszText = name.data();
+		ListView_InsertItem(m_monitorList, &item);
+
+		const std::wstring resolution = std::to_wstring(monitor.width) + L" x " + std::to_wstring(monitor.height);
+		ListView_SetItemText(m_monitorList, static_cast<int>(i), 1, const_cast<LPWSTR>(resolution.c_str()));
+		const std::wstring& path = i < m_monitorPaths.size() ? m_monitorPaths[i] : std::wstring{};
+		ListView_SetItemText(m_monitorList, static_cast<int>(i), 2, const_cast<LPWSTR>(path.c_str()));
+	}
+	if (!m_monitors.empty())
+	{
+		ListView_SetItemState(m_monitorList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+	}
+}
+
+void SettingsWindow::BrowseVideoPath()
+{
+	wchar_t fileBuffer[32768] = {};
+	GetWindowTextW(m_videoPath, fileBuffer, static_cast<int>(_countof(fileBuffer)));
+
+	OPENFILENAMEW dialog = {};
+	dialog.lStructSize = sizeof(dialog);
+	dialog.hwndOwner = m_hwnd;
+	dialog.lpstrFile = fileBuffer;
+	dialog.nMaxFile = static_cast<DWORD>(_countof(fileBuffer));
+	dialog.lpstrFilter = L"Video Files (*.mp4;*.wmv;*.avi)\0*.mp4;*.wmv;*.avi\0All Files (*.*)\0*.*\0\0";
+	dialog.nFilterIndex = 1;
+	dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+	if (GetOpenFileNameW(&dialog))
+	{
+		SetWindowTextW(m_videoPath, fileBuffer);
+	}
+}
+
+void SettingsWindow::ChooseMonitorVideo()
+{
+	const int selected = ListView_GetNextItem(m_monitorList, -1, LVNI_SELECTED);
+	if (selected < 0 || static_cast<size_t>(selected) >= m_monitors.size())
+	{
+		ShowError(L"Select a display first.");
+		return;
+	}
+
+	wchar_t fileBuffer[32768] = {};
+	OPENFILENAMEW dialog = {};
+	dialog.lStructSize = sizeof(dialog);
+	dialog.hwndOwner = m_hwnd;
+	dialog.lpstrFile = fileBuffer;
+	dialog.nMaxFile = static_cast<DWORD>(_countof(fileBuffer));
+	dialog.lpstrFilter = L"Video Files (*.mp4;*.wmv;*.avi)\0*.mp4;*.wmv;*.avi\0All Files (*.*)\0*.*\0\0";
+	dialog.nFilterIndex = 1;
+	dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+	if (!GetOpenFileNameW(&dialog))
+	{
+		return;
+	}
+
+	if (m_monitorPaths.size() < m_monitors.size())
+	{
+		m_monitorPaths.resize(m_monitors.size());
+	}
+	m_monitorPaths[static_cast<size_t>(selected)] = fileBuffer;
+	UpdateMonitorRows();
+	ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+}
+
+void SettingsWindow::PreviewVideo()
+{
+	AppSettings preview = m_initialSettings;
+	ReadControls(preview);
+	preview.useVideoMode = true;
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
+	SetWindowTextW(m_videoPath, preview.videoPath.c_str());
+
+	std::wstring error;
+	if (!m_apply || !m_apply(preview, false, error))
+	{
+		ShowError(error.empty() ? L"Could not apply the preview settings." : error);
+		return;
+	}
+	m_previewed = true;
+}
+
+void SettingsWindow::SaveAndClose()
+{
+	AppSettings settings = m_initialSettings;
+	ReadControls(settings);
+	const bool startupEnabled = IsDlgButtonChecked(m_hwnd, IDC_STARTUP) == BST_CHECKED;
+
+	StartupManager startupManager;
+	std::wstring error;
+	if (startupEnabled != m_initialStartupEnabled && !startupManager.SetEnabled(startupEnabled, error))
+	{
+		ShowError(error);
+		return;
+	}
+
+	if (!m_apply || !m_apply(settings, true, error))
+	{
+		if (startupEnabled != m_initialStartupEnabled)
+		{
+			std::wstring rollbackError;
+			if (!startupManager.SetEnabled(m_initialStartupEnabled, rollbackError))
+			{
+				ShowError(error + L"\nCould not restore the startup setting: " + rollbackError);
+				return;
+			}
+		}
+		ShowError(error.empty() ? L"Could not save settings." : error);
+		return;
+	}
+
+	m_previewed = false;
+	DestroyWindow(m_hwnd);
+}
+
+void SettingsWindow::CancelAndClose()
+{
+	if (m_previewed && m_apply)
+	{
+		std::wstring error;
+		if (!m_apply(m_initialSettings, false, error))
+		{
+			ShowError(L"Could not restore the previous wallpaper settings: " + error);
+			return;
+		}
+	}
+	m_previewed = false;
+	DestroyWindow(m_hwnd);
+}
+
+void SettingsWindow::UpdateMemoryLabel()
+{
+	PROCESS_MEMORY_COUNTERS counters = {};
+	counters.cb = sizeof(counters);
+	if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+	{
+		const unsigned long long megabytes = static_cast<unsigned long long>(counters.WorkingSetSize / (1024 * 1024));
+		const std::wstring text = L"Memory: " + std::to_wstring(megabytes) + L" MB";
+		SetWindowTextW(m_memoryLabel, text.c_str());
+	}
+	else
+	{
+		SetWindowTextW(m_memoryLabel, L"Memory: unavailable");
+	}
+}
+
+void SettingsWindow::UpdatePauseButton()
+{
+	SetWindowTextW(m_pauseButton, L"Pause wallpaper");
+}
+
+void SettingsWindow::ShowError(const std::wstring& message) const
+{
+	MessageBoxW(m_hwnd, message.c_str(), L"LiveWallpaperMVP", MB_OK | MB_ICONERROR);
+}
+
+LRESULT CALLBACK SettingsWindow::WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+	SettingsWindow* self = reinterpret_cast<SettingsWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+	if (message == WM_NCCREATE)
+	{
+		const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+		self = static_cast<SettingsWindow*>(create->lpCreateParams);
+		SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+		self->m_hwnd = hwnd;
+	}
+	if (self)
+	{
+		return self->HandleMessage(message, wParam, lParam);
+	}
+	return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
+{
+	switch (message)
+	{
+	case WM_CREATE:
+		return CreateControls() ? 0 : -1;
+
+	case WM_COMMAND:
+		switch (LOWORD(wParam))
+		{
+		case IDC_BROWSE_VIDEO: BrowseVideoPath(); return 0;
+		case IDC_PREVIEW_VIDEO: PreviewVideo(); return 0;
+		case IDC_MONITOR_VIDEO: ChooseMonitorVideo(); return 0;
+		case IDC_TOGGLE_PAUSE:
+		{
+			const bool paused = m_togglePause ? m_togglePause() : false;
+			SetWindowTextW(m_pauseButton, paused ? L"Resume wallpaper" : L"Pause wallpaper");
+			return 0;
+		}
+		case IDC_RESET:
+			m_monitorPaths.clear();
+			PopulateControls(AppSettings{});
+			CheckDlgButton(m_hwnd, IDC_STARTUP, BST_UNCHECKED);
+			UpdateMonitorRows();
+			return 0;
+		case IDC_SAVE: SaveAndClose(); return 0;
+		case IDC_CANCEL: CancelAndClose(); return 0;
+		default: break;
+		}
+		break;
+
+	case WM_TIMER:
+		if (wParam == MEMORY_TIMER_ID)
+		{
+			UpdateMemoryLabel();
+			return 0;
+		}
+		break;
+
+	case WM_CLOSE:
+		CancelAndClose();
+		return 0;
+
+	case WM_NCDESTROY:
+	{
+		const HWND destroyedWindow = m_hwnd;
+		KillTimer(destroyedWindow, MEMORY_TIMER_ID);
+		SetWindowLongPtrW(destroyedWindow, GWLP_USERDATA, 0);
+		m_hwnd = nullptr;
+		return DefWindowProcW(destroyedWindow, message, wParam, lParam);
+	}
+	}
+	return DefWindowProcW(m_hwnd, message, wParam, lParam);
+}
