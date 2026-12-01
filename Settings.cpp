@@ -174,9 +174,12 @@ bool SettingsManager::Save(const AppSettings& settings) const
     data["muted"] = settings.muted;
 
     json perMonitorArr = json::array();
-    for (const auto& path : settings.perMonitorVideos)
+    if (settings.displayMode == DisplayMode::PerMonitor)
     {
-        perMonitorArr.push_back(WideToUtf8(path));
+        for (const auto& path : settings.perMonitorVideos)
+        {
+            perMonitorArr.push_back(WideToUtf8(path));
+        }
     }
     data["perMonitorVideos"] = perMonitorArr;
 

@@ -19,6 +19,7 @@ bool CompositionRenderer::Initialize(HWND hwnd, int width, int height)
     m_width = width;
     m_height = height;
 
+    LwLog(L"CompositionRenderer::Initialize: hwnd=%p %dx%d", hwnd, width, height);
     if (!hwnd || !IsWindow(hwnd) || width <= 0 || height <= 0)
     {
         LwLog(L"CompositionRenderer: invalid parameters hwnd=%p %dx%d", hwnd, width, height);
@@ -31,12 +32,6 @@ bool CompositionRenderer::Initialize(HWND hwnd, int width, int height)
         return false;
     }
 
-    if (!CreateCompositionTarget(hwnd))
-    {
-        Shutdown();
-        return false;
-    }
-
     if (!CreateD2DResources())
     {
         Shutdown();
@@ -44,10 +39,11 @@ bool CompositionRenderer::Initialize(HWND hwnd, int width, int height)
     }
 
     LwLog(
-        L"CompositionRenderer: ready hwnd=%p %dx%d (D3D11 + DirectComposition + Direct2D)",
+        L"CompositionRenderer: ready hwnd=%p %dx%d (D3D11 + Direct2D; DirectComposition disabled) swapChain=%p",
         hwnd,
         width,
-        height
+        height,
+        m_swapChain.Get()
     );
     return true;
 }
@@ -116,7 +112,7 @@ bool CompositionRenderer::CreateDeviceAndSwapChain(HWND hwnd, int width, int hei
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = 2;
     desc.Scaling = DXGI_SCALING_STRETCH;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
     desc.Flags = 0;
 
@@ -178,6 +174,7 @@ bool CompositionRenderer::CreateCompositionTarget(HWND hwnd)
     }
 
     hr = m_dcompDevice->Commit();
+    LwLog(L"CompositionRenderer: DComp initial Commit hr=0x%08lX", static_cast<unsigned long>(hr));
     if (FAILED(hr))
     {
         LwLog(L"CompositionRenderer: Commit failed hr=0x%08lX", static_cast<unsigned long>(hr));
@@ -247,16 +244,22 @@ ID2D1DeviceContext* CompositionRenderer::BeginFrame()
 {
     if (!IsReady() || m_inFrame)
     {
+        static uint64_t s = 0;
+        if (s < 20) { ++s; LwLog(L"BeginFrame: skipped ready=%d inFrame=%d", IsReady() ? 1 : 0, m_inFrame ? 1 : 0); }
         return nullptr;
     }
 
     if (!CreateFrameTarget())
     {
+        LwLog(L"BeginFrame: CreateFrameTarget failed");
         return nullptr;
     }
 
     m_d2dContext->BeginDraw();
     m_inFrame = true;
+    static uint64_t ok = 0;
+    if (ok < 20 || (ok % 300) == 0) { LwLog(L"BeginFrame: ok=%llu", static_cast<unsigned long long>(ok)); }
+    ++ok;
     return m_d2dContext.Get();
 }
 
@@ -309,7 +312,14 @@ bool CompositionRenderer::EndFrame()
         LwLog(L"CompositionRenderer: EndDraw failed hr=0x%08lX", static_cast<unsigned long>(drawResult));
     }
 
-    const HRESULT presentResult = m_swapChain->Present(0, 0);
+    const HRESULT presentResult = m_swapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+    HRESULT commitResult = S_OK;
+    if (presentResult == DXGI_ERROR_WAS_STILL_DRAWING)
+    {
+        static uint64_t s = 0; if (s < 20 || (s % 300) == 0) LwLog(L"EndFrame: draw=0x%08lX present=STILL_DRAWING", static_cast<unsigned long>(drawResult));
+        ++s;
+        return SUCCEEDED(drawResult);
+    }
     if (FAILED(presentResult))
     {
         LwLog(L"CompositionRenderer: Present failed hr=0x%08lX", static_cast<unsigned long>(presentResult));
@@ -317,50 +327,112 @@ bool CompositionRenderer::EndFrame()
 
     if (m_dcompDevice)
     {
-        m_dcompDevice->Commit();
+        commitResult = m_dcompDevice->Commit();
+        if (FAILED(commitResult))
+        {
+            LwLog(L"CompositionRenderer: Commit failed hr=0x%08lX", static_cast<unsigned long>(commitResult));
+        }
     }
 
+    static uint64_t e = 0;
+    if (e < 20 || (e % 300) == 0)
+    {
+        if (m_dcompDevice)
+        {
+            LwLog(L"EndFrame: draw=0x%08lX present=0x%08lX commit=0x%08lX",
+                static_cast<unsigned long>(drawResult),
+                static_cast<unsigned long>(presentResult),
+                static_cast<unsigned long>(commitResult));
+        }
+        else
+        {
+            LwLog(L"EndFrame: draw=0x%08lX present=0x%08lX DirectComposition=disabled",
+                static_cast<unsigned long>(drawResult),
+                static_cast<unsigned long>(presentResult));
+        }
+    }
+    ++e;
     return SUCCEEDED(drawResult) && SUCCEEDED(presentResult);
 }
 
-bool CompositionRenderer::UpdateVideoBitmap(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride)
+bool CompositionRenderer::UpdateVideoBitmap(IWICBitmap* bitmap, uint32_t width, uint32_t height)
 {
-    if (!m_d2dContext || !pixels || width == 0 || height == 0 || stride == 0)
+    if (!m_d2dContext || !bitmap || width == 0 || height == 0)
     {
         return false;
     }
 
-    if (!m_videoBitmap || m_videoWidth != width || m_videoHeight != height)
+    if (m_videoBitmap && m_videoWidth == width && m_videoHeight == height)
     {
-        m_videoBitmap.Reset();
+        WICRect rect = { 0, 0, static_cast<INT>(width), static_cast<INT>(height) };
+        Microsoft::WRL::ComPtr<IWICBitmapLock> lock;
+        if (SUCCEEDED(bitmap->Lock(&rect, WICBitmapLockRead, &lock)))
+        {
+            UINT bufferSize = 0;
+            UINT stride = 0;
+            BYTE* data = nullptr;
+            if (SUCCEEDED(lock->GetStride(&stride)) &&
+                SUCCEEDED(lock->GetDataPointer(&bufferSize, &data)) && data)
+            {
+                return SUCCEEDED(m_videoBitmap->CopyFromMemory(nullptr, data, stride));
+            }
+        }
+        return false;
+    }
 
-        const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
-            96.0f,
-            96.0f
-        );
-
-        const HRESULT hr = m_d2dContext->CreateBitmap(
-            D2D1::SizeU(width, height),
-            pixels,
-            stride,
-            &properties,
-            &m_videoBitmap
+    m_videoBitmap.Reset();
+    HRESULT hr = S_OK;
+    if (!m_wicFactory)
+    {
+        hr = CoCreateInstance(
+            CLSID_WICImagingFactory,
+            nullptr,
+            CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&m_wicFactory)
         );
         if (FAILED(hr))
         {
-            LwLog(L"CompositionRenderer: failed to create video bitmap hr=0x%08lX", static_cast<unsigned long>(hr));
-            m_videoWidth = 0;
-            m_videoHeight = 0;
+            LwLog(L"CompositionRenderer: WIC factory creation failed hr=0x%08lX", static_cast<unsigned long>(hr));
             return false;
         }
-
-        m_videoWidth = width;
-        m_videoHeight = height;
-        return true;
     }
 
-    return SUCCEEDED(m_videoBitmap->CopyFromMemory(nullptr, pixels, stride));
+    Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
+    hr = m_wicFactory->CreateFormatConverter(&converter);
+    if (SUCCEEDED(hr))
+    {
+        hr = converter->Initialize(
+            bitmap,
+            GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            nullptr,
+            0.0,
+            WICBitmapPaletteTypeCustom
+        );
+    }
+    if (FAILED(hr))
+    {
+        LwLog(L"CompositionRenderer: WIC frame conversion to 32bppPBGRA failed hr=0x%08lX", static_cast<unsigned long>(hr));
+        return false;
+    }
+
+    const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f,
+        96.0f
+    );
+    hr = m_d2dContext->CreateBitmapFromWicBitmap(converter.Get(), &properties, &m_videoBitmap);
+    if (FAILED(hr))
+    {
+        LwLog(L"CompositionRenderer: failed to create video bitmap from converted WIC frame hr=0x%08lX", static_cast<unsigned long>(hr));
+        m_videoWidth = 0;
+        m_videoHeight = 0;
+        return false;
+    }
+
+    m_videoWidth = width;
+    m_videoHeight = height;
+    return true;
 }
 
 bool CompositionRenderer::DrawVideoBitmap(const D2D1_RECT_F& destination, const D2D1_RECT_F& source)
@@ -431,6 +503,7 @@ void CompositionRenderer::Shutdown()
     ReleaseFrameTarget();
 
     m_videoBitmap.Reset();
+    m_wicFactory.Reset();
     m_videoWidth = 0;
     m_videoHeight = 0;
 

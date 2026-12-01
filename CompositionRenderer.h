@@ -6,6 +6,7 @@
 #include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_2.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 #include <cstdint>
@@ -44,8 +45,8 @@ public:
     // إنهاء الرسم وعرض الإطار على سطح المكتب
     bool EndFrame();
 
-    // رفع إطار فيديو (BGRA) إلى نسيج على وحدة الرسوميات
-    bool UpdateVideoBitmap(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride);
+    // رفع إطار فيديو WIC إلى نسيج على وحدة الرسوميات
+    bool UpdateVideoBitmap(IWICBitmap* bitmap, uint32_t width, uint32_t height);
 
     // رسم آخر إطار فيديو مرفوع داخل المستطيل الهدف مع مستطيل مصدر (لل spotting في وضع Span)
     bool DrawVideoBitmap(const D2D1_RECT_F& destination, const D2D1_RECT_F& source);
@@ -79,6 +80,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Device> m_d2dDevice;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> m_d2dContext;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_frameTarget;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> m_wicFactory;
 
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_videoBitmap;
     uint32_t m_videoWidth = 0;

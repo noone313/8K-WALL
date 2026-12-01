@@ -16,7 +16,7 @@ bool WallpaperWindow::Initialize(
     HINSTANCE hInstance,
     HWND desktopHost,
     HWND desktopInsertAfter,
-    bool raisedDesktop,
+    bool parentIsProgman,
     ID2D1Factory* d2dFactory,
     const RECT& monitorBounds,
     const RECT& virtualBounds,
@@ -30,7 +30,7 @@ bool WallpaperWindow::Initialize(
     m_hInstance = hInstance;
     m_workerW = desktopHost;
     m_desktopInsertAfter = desktopInsertAfter;
-    m_raisedDesktop = raisedDesktop;
+    m_parentIsProgman = parentIsProgman;
     m_d2dFactory = d2dFactory;
     m_monitorBounds = monitorBounds;
     m_virtualBounds = virtualBounds;
@@ -41,6 +41,16 @@ bool WallpaperWindow::Initialize(
     m_width = m_monitorBounds.right - m_monitorBounds.left;
     m_height = m_monitorBounds.bottom - m_monitorBounds.top;
 
+    LwLog(
+        L"WallpaperWindow::Initialize: host=%p insertAfter=%p raised=%d bounds=(%ld,%ld)-(%ld,%ld) size=%dx%d useVideo=%d",
+        m_workerW,
+        m_desktopInsertAfter,
+        m_parentIsProgman ? 1 : 0,
+        m_monitorBounds.left, m_monitorBounds.top, m_monitorBounds.right, m_monitorBounds.bottom,
+        m_width, m_height,
+        m_useVideoMode ? 1 : 0
+    );
+
     if (!m_workerW || m_width <= 0 || m_height <= 0)
     {
         LwLog(L"WallpaperWindow: invalid parameters host=%p %dx%d", m_workerW, m_width, m_height);
@@ -49,8 +59,10 @@ bool WallpaperWindow::Initialize(
 
     if (!CreateWallpaperWindow(hInstance))
     {
+        LwLog(L"WallpaperWindow::Initialize: CreateWallpaperWindow failed error=%lu", GetLastError());
         return false;
     }
+    LwLog(L"WallpaperWindow::Initialize: m_hwnd=%p", m_hwnd);
 
     // الطبقة المرئية الأساسية: DirectComposition + D3D11/D2D.
     // هي المسار الوحيد الذي يُركّب محتواه على سطح المكتب في ويندوز 11 24H2+.
@@ -69,7 +81,15 @@ bool WallpaperWindow::Initialize(
     m_circleY = static_cast<float>(m_height) * 0.5f;
     m_circleX = m_circleRadius + 40.0f;
 
-    // رسم إطار ابتدائي مباشر
+    LwLog(
+        L"WallpaperWindow: first render useVideoMode=%d hasVideoEngine=%d frameId=%llu needsRender=%d compositionReady=%d hwnd=%p",
+        m_useVideoMode ? 1 : 0,
+        m_videoEngine ? 1 : 0,
+        static_cast<unsigned long long>(m_videoEngine ? m_videoEngine->GetFrameId() : 0),
+        m_needsRender ? 1 : 0,
+        m_composition.IsReady() ? 1 : 0,
+        m_hwnd
+    );
     Render();
     return true;
 }
@@ -90,10 +110,7 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
         return false;
     }
 
-    // المرحلة 2-أ: تمت إزالة WS_EX_LAYERED وSetLayeredWindowAttributes بالكامل
-    // لأن الرسم المباشر (BitBlt / Direct2D) على طفل WorkerW لا يحتاج إعادة توجيه الطبقات،
-    // وكانت WS_EX_LAYERED تسبب تعارضات وسلوكاً غير متوقع بعد SetParent.
-    DWORD exStyle = WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    DWORD exStyle = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 
     m_hwnd = CreateWindowExW(
         exStyle,
@@ -115,14 +132,37 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
         return false;
     }
 
+    if (!SetLayeredWindowAttributes(m_hwnd, 0, 255, LWA_ALPHA))
+    {
+        LwLog(L"WallpaperWindow: SetLayeredWindowAttributes failed error=%lu", GetLastError());
+        DestroyWindow(m_hwnd);
+        m_hwnd = nullptr;
+        return false;
+    }
+    LwLog(L"LayeredWindowAttributes set, alpha=255");
+    if (!SetWindowPos(
+        m_hwnd,
+        HWND_BOTTOM,
+        0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+    {
+        LwLog(L"WallpaperWindow: initial SetWindowPos HWND_BOTTOM failed error=%lu", GetLastError());
+    }
+    else
+    {
+        LwLog(L"SetWindowPos HWND_BOTTOM");
+    }
+
     // ربط النافذة بطبقة سطح المكتب:
-    // - التخطيط القديم: الطفل يُربط بـ WorkerW الموجود خلف الأيقونات.
-    // - تخطيط 24H2+: يُربط بـ Progman مباشرة ويُدرج في Z-Order أسفل SHELLDLL_DefView.
+    // - WorkerW: نافذة خلفية تابعة لمضيف سطح المكتب.
+    // - Progman fallback: توضع في أسفل ترتيب النوافذ التابعة.
     SetLastError(0);
     HWND prevParent = SetParent(m_hwnd, m_workerW);
-    if (prevParent == nullptr && GetLastError() != 0)
+    const DWORD setParentErr = GetLastError();
+    LwLog(L"WallpaperWindow: SetParent prev=%p host=%p GetLastError=%lu", prevParent, m_workerW, setParentErr);
+    if (prevParent == nullptr && setParentErr != 0)
     {
-        LwLog(L"WallpaperWindow: SetParent failed for 0x%p error=%lu", m_workerW, GetLastError());
+        LwLog(L"WallpaperWindow: SetParent failed for 0x%p error=%lu", m_workerW, setParentErr);
         DestroyWindow(m_hwnd);
         m_hwnd = nullptr;
         return false;
@@ -140,7 +180,7 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
     UINT positionFlags = SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW;
     HWND insertAfter = nullptr;
 
-    if (m_raisedDesktop)
+    if (m_parentIsProgman)
     {
         // الإدراج مباشرة بعد DefView: أي فوق خلفية سطح المكتب وأسفل الأيقونات
         insertAfter = m_desktopInsertAfter != nullptr ? m_desktopInsertAfter : HWND_BOTTOM;
@@ -161,12 +201,20 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
     {
         LwLog(L"WallpaperWindow: SetWindowPos failed error=%lu", GetLastError());
     }
+    LwLog(
+        L"WallpaperWindow: ShowWindow/SWP flags=0x%X insertAfter=%p local=(%ld,%ld) size=%dx%d visible=%d",
+        positionFlags,
+        insertAfter,
+        localRect.left, localRect.top,
+        m_width, m_height,
+        IsWindowVisible(m_hwnd) ? 1 : 0
+    );
 
     LwLog(
         L"WallpaperWindow: attached window 0x%p to parent 0x%p (raised=%d insertAfter=0x%p) %dx%d",
         m_hwnd,
         m_workerW,
-        m_raisedDesktop ? 1 : 0,
+        m_parentIsProgman ? 1 : 0,
         insertAfter,
         m_width,
         m_height
@@ -196,7 +244,7 @@ bool WallpaperWindow::UpdateLayout(
 
     UINT positionFlags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
     HWND insertAfter = nullptr;
-    if (m_raisedDesktop)
+    if (m_parentIsProgman)
     {
         insertAfter = m_desktopInsertAfter != nullptr ? m_desktopInsertAfter : HWND_BOTTOM;
     }
@@ -383,6 +431,11 @@ D2D1_RECT_F WallpaperWindow::ComputeVideoSourceRect(uint32_t videoWidth, uint32_
 
 void WallpaperWindow::Update(float deltaTime)
 {
+    if (!m_useVideoMode)
+    {
+        m_needsRender = true;
+    }
+
     // نُبقي حركة الدائرة محدثة دائماً حتى يكون الانتقال الاحتياطي سلساً
     m_elapsedTime += deltaTime;
     m_circleX += m_speedX * deltaTime;
@@ -406,7 +459,33 @@ void WallpaperWindow::Render()
         return;
     }
 
-    const bool wantVideo = m_useVideoMode && m_videoEngine && !m_videoEngine->HasError();
+    static uint64_t renderLogCount = 0;
+    const bool shouldLog = renderLogCount < 20 || (renderLogCount % 300) == 0;
+    ++renderLogCount;
+
+    const bool wantVideo = m_useVideoMode && m_videoEngine &&
+        !m_videoEngine->GetVideoPath().empty() && !m_videoEngine->HasError() &&
+        m_videoEngine->GetFrameId() != 0;
+    if (wantVideo && m_lastFrameId != m_videoEngine->GetFrameId())
+    {
+        m_needsRender = true;
+    }
+    if (shouldLog)
+    {
+        LwLog(
+            L"Render: useVideoMode=%d wantVideo=%d needsRender=%d m_hwnd=%p comp=%d frameId=%llu",
+            m_useVideoMode ? 1 : 0,
+            wantVideo ? 1 : 0,
+            m_needsRender ? 1 : 0,
+            m_hwnd,
+            m_composition.IsReady() ? 1 : 0,
+            static_cast<unsigned long long>(m_videoEngine ? m_videoEngine->GetFrameId() : 0)
+        );
+    }
+    if (wantVideo && !m_needsRender)
+    {
+        return;
+    }
 
     // المسار الأساسي: DirectComposition (مرئي على كل إصدارات ويندوز 11 بما فيها 24H2+)
     if (m_composition.IsReady())
@@ -537,9 +616,9 @@ void WallpaperWindow::RenderVideoComposition(bool uploadNewFrame)
                 m_lastFrameId,
                 videoWidth,
                 videoHeight,
-                [this](const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride)
+                [this](IWICBitmap* bitmap, uint32_t width, uint32_t height)
                 {
-                    m_composition.UpdateVideoBitmap(pixels, width, height, stride);
+                    m_composition.UpdateVideoBitmap(bitmap, width, height);
                 }
             );
         }
@@ -564,6 +643,7 @@ void WallpaperWindow::RenderVideoComposition(bool uploadNewFrame)
     }
 
     m_composition.EndFrame();
+    m_needsRender = false;
 }
 
 bool WallpaperWindow::EnsureStatusTextFormat()
@@ -612,30 +692,76 @@ bool WallpaperWindow::RenderVideoDirect2D(bool uploadNewFrame)
                 m_lastFrameId,
                 videoW,
                 videoH,
-                [this](const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride)
+                [this](IWICBitmap* bitmap, uint32_t width, uint32_t height)
                 {
                     if (!m_videoBitmap || m_videoTexWidth != width || m_videoTexHeight != height)
                     {
                         m_videoBitmap.Reset();
-                        D2D1_BITMAP_PROPERTIES bmpProps = D2D1::BitmapProperties(
-                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+                        HRESULT hr = S_OK;
+                        if (!m_wicFactory)
+                        {
+                            hr = CoCreateInstance(
+                                CLSID_WICImagingFactory,
+                                nullptr,
+                                CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&m_wicFactory)
+                            );
+                        }
+
+                        Microsoft::WRL::ComPtr<IWICFormatConverter> converter;
+                        if (SUCCEEDED(hr))
+                        {
+                            hr = m_wicFactory->CreateFormatConverter(&converter);
+                        }
+                        if (SUCCEEDED(hr))
+                        {
+                            hr = converter->Initialize(
+                                bitmap,
+                                GUID_WICPixelFormat32bppPBGRA,
+                                WICBitmapDitherTypeNone,
+                                nullptr,
+                                0.0,
+                                WICBitmapPaletteTypeCustom
+                            );
+                        }
+                        const D2D1_BITMAP_PROPERTIES bmpProps = D2D1::BitmapProperties(
+                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
                             96.0f,
                             96.0f
                         );
-                        if (SUCCEEDED(m_d2dTarget->CreateBitmap(
-                            D2D1::SizeU(width, height),
-                            pixels,
-                            stride,
-                            bmpProps,
-                            &m_videoBitmap)))
+                        if (SUCCEEDED(hr))
+                        {
+                            hr = m_d2dTarget->CreateBitmapFromWicBitmap(
+                                converter.Get(),
+                                &bmpProps,
+                                &m_videoBitmap
+                            );
+                        }
+                        if (SUCCEEDED(hr))
                         {
                             m_videoTexWidth = width;
                             m_videoTexHeight = height;
                         }
+                        else
+                        {
+                            LwLog(L"WallpaperWindow: WIC frame conversion or D2D bitmap creation failed hr=0x%08lX", static_cast<unsigned long>(hr));
+                        }
                     }
-                    else if (m_videoBitmap)
+                    else
                     {
-                        m_videoBitmap->CopyFromMemory(nullptr, pixels, stride);
+                        WICRect rect = { 0, 0, static_cast<INT>(width), static_cast<INT>(height) };
+                        Microsoft::WRL::ComPtr<IWICBitmapLock> lock;
+                        if (SUCCEEDED(bitmap->Lock(&rect, WICBitmapLockRead, &lock)))
+                        {
+                            UINT bufferSize = 0;
+                            UINT stride = 0;
+                            BYTE* data = nullptr;
+                            if (SUCCEEDED(lock->GetStride(&stride)) &&
+                                SUCCEEDED(lock->GetDataPointer(&bufferSize, &data)) && data)
+                            {
+                                m_videoBitmap->CopyFromMemory(nullptr, data, stride);
+                            }
+                        }
                     }
                 }
             );
@@ -672,6 +798,7 @@ bool WallpaperWindow::RenderVideoDirect2D(bool uploadNewFrame)
     }
 
     HRESULT hr = m_d2dTarget->EndDraw();
+    m_needsRender = false;
     if (hr == D2DERR_RECREATE_TARGET)
     {
         ReleaseD2DResources();
@@ -762,6 +889,7 @@ void WallpaperWindow::Shutdown()
     m_composition.Shutdown();
 
     ReleaseD2DResources();
+    m_wicFactory.Reset();
     m_videoEngine.reset();
 
     if (m_hwnd && IsWindow(m_hwnd))

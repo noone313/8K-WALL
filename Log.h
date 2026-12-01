@@ -45,16 +45,37 @@ inline std::mutex& LwLogMutex()
     return mutex;
 }
 
+inline FILE*& LwLogFile()
+{
+    static FILE* logFile = nullptr;
+    return logFile;
+}
+
+inline unsigned& LwLogFlushCount()
+{
+    static unsigned count = 0;
+    return count;
+}
+
+inline void LwLogClose();
+
 // في كل تشغيل نبدأ بملف جديد بترميز UTF-8 لتفادي تضخم السجل
 inline void LwLogReset()
 {
     std::lock_guard<std::mutex> lock(LwLogMutex());
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, LwLogFilePath().c_str(), L"wb") == 0 && f != nullptr)
+    FILE*& logFile = LwLogFile();
+    if (logFile)
+    {
+        fflush(logFile);
+        fclose(logFile);
+        logFile = nullptr;
+    }
+    if (_wfopen_s(&logFile, LwLogFilePath().c_str(), L"wb") == 0 && logFile != nullptr)
     {
         constexpr unsigned char utf8Bom[] = { 0xEF, 0xBB, 0xBF };
-        fwrite(utf8Bom, 1, sizeof(utf8Bom), f);
-        fclose(f);
+        fwrite(utf8Bom, 1, sizeof(utf8Bom), logFile);
+        fflush(logFile);
+        LwLogFlushCount() = 0;
     }
 }
 
@@ -97,10 +118,26 @@ inline void LwLog(const wchar_t* fmt, ...)
     }
 
     std::lock_guard<std::mutex> lock(LwLogMutex());
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, LwLogFilePath().c_str(), L"ab") == 0 && f != nullptr)
+    FILE*& logFile = LwLogFile();
+    if (logFile)
     {
-        fwrite(utf8.data(), 1, static_cast<size_t>(byteCount - 1), f);
-        fclose(f);
+        fwrite(utf8.data(), 1, static_cast<size_t>(byteCount - 1), logFile);
+        if (++LwLogFlushCount() >= 10)
+        {
+            fflush(logFile);
+            LwLogFlushCount() = 0;
+        }
+    }
+}
+
+inline void LwLogClose()
+{
+    std::lock_guard<std::mutex> lock(LwLogMutex());
+    FILE*& logFile = LwLogFile();
+    if (logFile)
+    {
+        fflush(logFile);
+        fclose(logFile);
+        logFile = nullptr;
     }
 }

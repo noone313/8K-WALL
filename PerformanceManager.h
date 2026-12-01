@@ -48,7 +48,7 @@ private:
 private:
     static constexpr DWORD IDLE_THRESHOLD_MS = 30000;        // 30 ثانية
     static constexpr double ACTIVE_FPS = 60.0;
-    static constexpr double IDLE_FPS = 10.0;
+    static constexpr double IDLE_FPS = 1.0;
 
     HWND m_controllerHwnd = nullptr;
     bool m_wtsRegistered = false;

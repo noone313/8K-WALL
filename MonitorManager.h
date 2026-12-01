@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -52,8 +53,12 @@ public:
     bool ApplySettings(const AppSettings& newSettings, bool persist = true, std::wstring* error = nullptr);
     void OpenSettings();
     bool ToggleWallpaperPause();
+    bool AnyWallpaperNeedsRender() const;
 
     static constexpr UINT WM_APP_SHOW_SETTINGS = WM_APP + 20;
+    static constexpr UINT WM_APP_APPLY_SETTINGS = WM_APP + 21;
+
+    void QueueApplySettings(const AppSettings& settings);
 
 private:
     static constexpr UINT HOTKEY_EXIT_ID = 1;
@@ -114,4 +119,7 @@ private:
     bool m_userPaused = false;
     bool m_running = false;
     bool m_cleanedUp = false;
+    AppSettings m_pendingSettings;
+    bool m_hasPendingSettings = false;
+    mutable std::recursive_mutex m_renderMutex;
 };

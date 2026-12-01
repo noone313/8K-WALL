@@ -58,7 +58,7 @@ private:
 
 	bool CreateControls();
 	void PopulateControls(const AppSettings& settings);
-	bool ReadControls(AppSettings& settings) const;
+	bool ReadControls(AppSettings& settings);
 	void UpdateMonitorRows();
 	void BrowseVideoPath();
 	void ChooseMonitorVideo();
@@ -83,6 +83,7 @@ private:
 	HFONT m_font = nullptr;
 
 	AppSettings m_initialSettings;
+	AppSettings m_pendingSettings;
 	std::vector<SettingsMonitorInfo> m_monitors;
 	std::vector<std::wstring> m_monitorPaths;
 	ApplyCallback m_apply;

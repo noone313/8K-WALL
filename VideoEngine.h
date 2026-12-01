@@ -11,7 +11,6 @@
 #include <functional>
 #include <mutex>
 #include <string>
-#include <vector>
 
 class VideoEngine;
 
@@ -47,24 +46,26 @@ public:
     VideoEngine(const VideoEngine&) = delete;
     VideoEngine& operator=(const VideoEngine&) = delete;
 
-    // تحميل ملف الفيديو وتجهيز محرك Media Foundation
-    bool Initialize(const std::wstring& videoPath, bool muted);
+    // تحميل ملف الفيديو وتجهيز محرك Media Foundation بأبعاد إطار الإخراج المطلوبة
+    bool Initialize(const std::wstring& videoPath, bool muted, uint32_t outputWidth, uint32_t outputHeight);
     void Shutdown();
 
     // التحقق من وجود إطار جديد ونقله إلى المخزن المشترك (يُستدعى مرة واحدة لكل دورة رسم)
     bool TickFrame();
 
-    // نسخ أحدث إطار إلى هدف Direct2D (يتخطى النسخ إذا لم يتغير رقم الإطار)
+    // تقديم أحدث إطار WIC مباشرة إلى هدف Direct2D (يتخطى النقل إذا لم يتغير رقم الإطار)
     bool ConsumeLatestFrame(
         uint64_t& inOutFrameId,
         uint32_t& outWidth,
         uint32_t& outHeight,
-        const std::function<void(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride)>& uploadFn
+        const std::function<void(IWICBitmap* bitmap, uint32_t width, uint32_t height)>& uploadFn
     ) const;
 
     // التحكم في التشغيل والصوت (عند قفل الشاشة / ملء الشاشة / قائمة الـ Tray)
     void SetPaused(bool paused);
     void SetMuted(bool muted);
+    bool SetSource(const std::wstring& videoPath);
+    uint64_t GetFrameId() const;
 
     bool IsPaused() const { return m_isPaused.load(); }
     bool IsMuted() const { return m_isMuted.load(); }
@@ -88,16 +89,17 @@ private:
     Microsoft::WRL::ComPtr<IWICBitmap> m_wicBitmap;
     uint32_t m_wicWidth = 0;
     uint32_t m_wicHeight = 0;
+    uint32_t m_outputWidth = 0;
+    uint32_t m_outputHeight = 0;
 
     mutable std::mutex m_frameMutex;
-    std::vector<uint8_t> m_framePixels;
     uint32_t m_videoWidth = 0;
     uint32_t m_videoHeight = 0;
-    uint32_t m_frameStride = 0;
     uint64_t m_frameId = 0;
 
     std::atomic<bool> m_isReady{ false };
     std::atomic<bool> m_hasError{ false };
     std::atomic<bool> m_isPaused{ false };
     std::atomic<bool> m_isMuted{ true };
+    bool m_pixelFormatLogged = false;
 };

@@ -133,7 +133,7 @@ bool SettingsWindow::CreateControls()
 	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 124, 220, 24, IDC_MUTED);
 	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 157, 275, 24, IDC_PAUSE_FULLSCREEN);
 	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 157, 270, 24, IDC_PAUSE_BATTERY);
-	AddControl(m_hwnd, L"BUTTON", L"Use video mode", BS_AUTOCHECKBOX, 28, 190, 245, 24, IDC_VIDEO_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"تشغيل الفيديو", BS_AUTOCHECKBOX, 28, 190, 245, 24, IDC_VIDEO_MODE);
 
 	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 250, 660, 270, 0);
 	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 274, 100, 22, 102);
@@ -207,6 +207,7 @@ bool SettingsWindow::CreateControls()
 
 void SettingsWindow::PopulateControls(const AppSettings& settings)
 {
+	m_pendingSettings = settings;
 	SetWindowTextW(m_videoPath, settings.videoPath.c_str());
 	CheckDlgButton(m_hwnd, IDC_MUTED, settings.muted ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_PAUSE_FULLSCREEN, settings.pauseOnFullscreen ? BST_CHECKED : BST_UNCHECKED);
@@ -225,14 +226,19 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 	SendMessageW(m_displayMode, CB_SETCURSEL, selection, 0);
 }
 
-bool SettingsWindow::ReadControls(AppSettings& settings) const
+bool SettingsWindow::ReadControls(AppSettings& settings)
 {
-	const int length = GetWindowTextLengthW(m_videoPath);
-	std::wstring path(static_cast<size_t>(length) + 1, L'\0');
-	GetWindowTextW(m_videoPath, path.data(), length + 1);
-	path.resize(static_cast<size_t>(length));
-	settings.videoPath = std::move(path);
+	const HWND videoPathControl = GetDlgItem(m_hwnd, IDC_VIDEO_PATH);
+	if (!videoPathControl)
+	{
+		return false;
+	}
 
+	const int videoPathLength = GetWindowTextLengthW(videoPathControl);
+	std::wstring videoPath(static_cast<size_t>(videoPathLength) + 1, L'\0');
+	GetWindowTextW(videoPathControl, videoPath.data(), videoPathLength + 1);
+	videoPath.resize(static_cast<size_t>(videoPathLength));
+	settings.videoPath = std::move(videoPath);
 	settings.muted = IsDlgButtonChecked(m_hwnd, IDC_MUTED) == BST_CHECKED;
 	settings.pauseOnFullscreen = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_FULLSCREEN) == BST_CHECKED;
 	settings.pauseOnBattery = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_BATTERY) == BST_CHECKED;
@@ -241,7 +247,23 @@ bool SettingsWindow::ReadControls(AppSettings& settings) const
 	const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
 	settings.displayMode = selection == 0 ? DisplayMode::Span :
 		selection == 2 ? DisplayMode::PerMonitor : DisplayMode::Clone;
-	settings.perMonitorVideos = m_monitorPaths;
+	if (settings.displayMode == DisplayMode::PerMonitor)
+	{
+		if (m_monitorPaths.size() < m_monitors.size())
+		{
+			m_monitorPaths.resize(m_monitors.size());
+		}
+		if (!m_monitorPaths.empty() && m_monitorPaths[0].empty() && !settings.videoPath.empty())
+		{
+			m_monitorPaths[0] = settings.videoPath;
+		}
+		settings.perMonitorVideos = m_monitorPaths;
+	}
+	else
+	{
+		settings.perMonitorVideos.clear();
+	}
+	m_pendingSettings = settings;
 	return true;
 }
 
@@ -289,7 +311,30 @@ void SettingsWindow::BrowseVideoPath()
 	dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
 	if (GetOpenFileNameW(&dialog))
 	{
-		SetWindowTextW(m_videoPath, fileBuffer);
+		const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
+		if (selection == 2)
+		{
+			const int selected = ListView_GetNextItem(m_monitorList, -1, LVNI_SELECTED);
+			if (selected < 0 || static_cast<size_t>(selected) >= m_monitors.size())
+			{
+				ShowError(L"Select a display first.");
+				return;
+			}
+			if (m_monitorPaths.size() < m_monitors.size())
+			{
+				m_monitorPaths.resize(m_monitors.size());
+			}
+			m_monitorPaths[static_cast<size_t>(selected)] = fileBuffer;
+			UpdateMonitorRows();
+			ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+		}
+		else
+		{
+			m_pendingSettings.videoPath = fileBuffer;
+			SetWindowTextW(m_videoPath, fileBuffer);
+		}
+		m_pendingSettings.useVideoMode = true;
+		CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 	}
 }
 
@@ -321,31 +366,54 @@ void SettingsWindow::ChooseMonitorVideo()
 		m_monitorPaths.resize(m_monitors.size());
 	}
 	m_monitorPaths[static_cast<size_t>(selected)] = fileBuffer;
+	m_pendingSettings.useVideoMode = true;
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 	UpdateMonitorRows();
 	ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
 
 void SettingsWindow::PreviewVideo()
 {
-	AppSettings preview = m_initialSettings;
-	ReadControls(preview);
+	AppSettings preview = m_pendingSettings;
+	if (!ReadControls(preview))
+	{
+		ShowError(L"Could not read the selected video settings.");
+		return;
+	}
 	preview.useVideoMode = true;
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 	SetWindowTextW(m_videoPath, preview.videoPath.c_str());
 
 	std::wstring error;
+	if (m_togglePause)
+	{
+		m_togglePause();
+	}
+	Sleep(50);
 	if (!m_apply || !m_apply(preview, false, error))
 	{
+		if (m_togglePause)
+		{
+			m_togglePause();
+		}
 		ShowError(error.empty() ? L"Could not apply the preview settings." : error);
 		return;
 	}
 	m_previewed = true;
+	if (m_togglePause)
+	{
+		m_togglePause();
+	}
 }
 
 void SettingsWindow::SaveAndClose()
 {
-	AppSettings settings = m_initialSettings;
-	ReadControls(settings);
+	AppSettings settings = m_pendingSettings;
+	if (!ReadControls(settings))
+	{
+		ShowError(L"Could not read the selected video settings.");
+		return;
+	}
 	const bool startupEnabled = IsDlgButtonChecked(m_hwnd, IDC_STARTUP) == BST_CHECKED;
 
 	StartupManager startupManager;
@@ -443,9 +511,40 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 	case WM_COMMAND:
 		switch (LOWORD(wParam))
 		{
+		case IDC_VIDEO_PATH:
+			if (HIWORD(wParam) == EN_CHANGE)
+			{
+				const HWND videoPathControl = reinterpret_cast<HWND>(lParam);
+				if (videoPathControl)
+				{
+					const int length = GetWindowTextLengthW(videoPathControl);
+					std::wstring path(static_cast<size_t>(length) + 1, L'\0');
+					GetWindowTextW(videoPathControl, path.data(), length + 1);
+					path.resize(static_cast<size_t>(length));
+					m_pendingSettings.videoPath = std::move(path);
+				}
+			}
+			return 0;
 		case IDC_BROWSE_VIDEO: BrowseVideoPath(); return 0;
 		case IDC_PREVIEW_VIDEO: PreviewVideo(); return 0;
 		case IDC_MONITOR_VIDEO: ChooseMonitorVideo(); return 0;
+		case IDC_VIDEO_MODE:
+			m_pendingSettings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+			return 0;
+		case IDC_DISPLAY_MODE:
+			if (HIWORD(wParam) == CBN_SELCHANGE && SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0) == 2)
+			{
+				if (m_monitorPaths.size() < m_monitors.size())
+				{
+					m_monitorPaths.resize(m_monitors.size());
+				}
+				if (!m_monitorPaths.empty() && m_monitorPaths[0].empty() && !m_pendingSettings.videoPath.empty())
+				{
+					m_monitorPaths[0] = m_pendingSettings.videoPath;
+				}
+				UpdateMonitorRows();
+			}
+			return 0;
 		case IDC_TOGGLE_PAUSE:
 		{
 			const bool paused = m_togglePause ? m_togglePause() : false;

@@ -173,6 +173,16 @@ int WINAPI wWinMain(
         deltaTime = (std::min)(deltaTime, 0.1f);
 
         // تحديث منطق الحركة ورسم الإطار الجديد (يتخطى الرسم تلقائياً عند الإيقاف المؤقت)
+        if (frameCount < 10 || (frameCount % 300) == 0)
+        {
+            LwLog(
+                L"Tick: frame=%llu needsRender=%d IsRunning=%d targetFps=%.2f",
+                static_cast<unsigned long long>(frameCount),
+                manager.AnyWallpaperNeedsRender() ? 1 : 0,
+                manager.IsRunning() ? 1 : 0,
+                targetFps
+            );
+        }
         manager.Tick(deltaTime);
         ++frameCount;
 
@@ -224,6 +234,7 @@ int WINAPI wWinMain(
     CoUninitialize();
 
     LwLog(L"==== LiveWallpaperMVP exited ====");
+    LwLogClose();
     ReleaseMutex(hMutex);
     CloseHandle(hMutex);
     return static_cast<int>(msg.wParam);

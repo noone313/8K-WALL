@@ -20,6 +20,7 @@ MonitorManager::~MonitorManager()
 
 bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist, std::wstring* error)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
     if (error)
     {
         error->clear();
@@ -39,20 +40,68 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
         return false;
     };
 
-    if (newSettings.useVideoMode && newSettings.videoPath.empty())
+    if (newSettings.useVideoMode)
     {
-        return fail(L"Choose a video file before enabling video mode.");
-    }
-    if (newSettings.useVideoMode && GetFileAttributesW(newSettings.videoPath.c_str()) == INVALID_FILE_ATTRIBUTES)
-    {
-        return fail(L"The selected video file does not exist or cannot be accessed.");
+        if (newSettings.displayMode != DisplayMode::PerMonitor)
+        {
+            if (!newSettings.videoPath.empty() && GetFileAttributesW(newSettings.videoPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+            {
+                return fail(L"The selected video file does not exist or cannot be accessed.");
+            }
+        }
+        else
+        {
+            for (size_t i = 0; i < newSettings.perMonitorVideos.size(); ++i)
+            {
+                const std::wstring& path = newSettings.perMonitorVideos[i].empty()
+                    ? newSettings.videoPath
+                    : newSettings.perMonitorVideos[i];
+                if (!path.empty() && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+                {
+                    return fail(L"A selected video file for a display does not exist or cannot be accessed.");
+                }
+            }
+            if (newSettings.perMonitorVideos.empty() && !newSettings.videoPath.empty() &&
+                GetFileAttributesW(newSettings.videoPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+            {
+                return fail(L"The selected video file does not exist or cannot be accessed.");
+            }
+        }
     }
 
     const AppSettings previous = m_settings;
-    const bool rebuild = previous.videoPath != newSettings.videoPath ||
-        previous.displayMode != newSettings.displayMode ||
-        previous.useVideoMode != newSettings.useVideoMode ||
-        previous.perMonitorVideos != newSettings.perMonitorVideos;
+    const bool changedVideoPath = previous.videoPath != newSettings.videoPath;
+    const bool changedPerMonitorPaths = previous.perMonitorVideos != newSettings.perMonitorVideos;
+    const bool changedVideoMode = previous.useVideoMode != newSettings.useVideoMode;
+    const bool changedMuted = previous.muted != newSettings.muted;
+
+    bool engineNeedsRebuild = false;
+    if (newSettings.useVideoMode)
+    {
+        if (newSettings.displayMode == DisplayMode::PerMonitor)
+        {
+            engineNeedsRebuild = m_perMonitorEngines.size() != m_monitors.size();
+            for (size_t i = 0; i < m_monitors.size(); ++i)
+            {
+                const std::wstring& overridePath = i < newSettings.perMonitorVideos.size()
+                    ? newSettings.perMonitorVideos[i]
+                    : std::wstring{};
+                const std::wstring& path = overridePath.empty() ? newSettings.videoPath : overridePath;
+                if (!path.empty() && (i >= m_perMonitorEngines.size() || !m_perMonitorEngines[i]))
+                {
+                    engineNeedsRebuild = true;
+                }
+            }
+        }
+        else if (!newSettings.videoPath.empty())
+        {
+            engineNeedsRebuild = !m_sharedVideoEngine;
+        }
+    }
+    const bool rebuild = previous.displayMode != newSettings.displayMode || engineNeedsRebuild ||
+        changedVideoMode ||
+        (newSettings.displayMode == DisplayMode::PerMonitor &&
+            (changedVideoPath || changedPerMonitorPaths));
 
     m_settings = newSettings;
     if (rebuild && !RebuildWallpapers())
@@ -67,15 +116,83 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
 
     if (!rebuild)
     {
+        if (changedVideoMode || changedVideoPath)
+        {
+            const bool useVideoForWindow = newSettings.useVideoMode && !newSettings.videoPath.empty();
+            for (auto& window : m_windows)
+            {
+                if (window)
+                {
+                    window->SetVideoMode(useVideoForWindow);
+                    window->SetNeedsRender(true);
+                }
+            }
+        }
+
         if (m_sharedVideoEngine)
         {
-            m_sharedVideoEngine->SetMuted(newSettings.muted);
+            if (newSettings.useVideoMode && !newSettings.videoPath.empty() &&
+                m_sharedVideoEngine->GetVideoPath() != newSettings.videoPath &&
+                !m_sharedVideoEngine->SetSource(newSettings.videoPath))
+            {
+                m_settings = previous;
+                for (auto& window : m_windows)
+                {
+                    if (window)
+                    {
+                        window->SetVideoMode(previous.useVideoMode && !previous.videoPath.empty());
+                        window->SetNeedsRender(true);
+                    }
+                }
+                return fail(L"Could not load the selected video file.");
+            }
+            if (changedMuted)
+            {
+                m_sharedVideoEngine->SetMuted(newSettings.muted);
+            }
         }
-        for (auto& engine : m_perMonitorEngines)
+
+        for (size_t i = 0; i < m_perMonitorEngines.size(); ++i)
         {
-            if (engine)
+            auto& engine = m_perMonitorEngines[i];
+            if (!engine)
+            {
+                continue;
+            }
+            if (newSettings.useVideoMode)
+            {
+                const std::wstring& overridePath = i < newSettings.perMonitorVideos.size()
+                    ? newSettings.perMonitorVideos[i]
+                    : std::wstring{};
+                const std::wstring& path = overridePath.empty() ? newSettings.videoPath : overridePath;
+                if (engine->GetVideoPath() != path && !engine->SetSource(path))
+                {
+                    m_settings = previous;
+                    for (auto& window : m_windows)
+                    {
+                        if (window)
+                        {
+                            window->SetVideoMode(previous.useVideoMode && !previous.videoPath.empty());
+                            window->SetNeedsRender(true);
+                        }
+                    }
+                    return fail(L"Could not load the selected video file for a display.");
+                }
+            }
+            if (changedMuted)
             {
                 engine->SetMuted(newSettings.muted);
+            }
+        }
+    }
+
+    if (changedVideoPath || changedPerMonitorPaths || changedVideoMode)
+    {
+        for (auto& window : m_windows)
+        {
+            if (window)
+            {
+                window->SetNeedsRender(true);
             }
         }
     }
@@ -92,14 +209,35 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
         }
         else
         {
+            for (auto& window : m_windows)
+            {
+                if (window)
+                {
+                    window->SetVideoMode(previous.useVideoMode && !previous.videoPath.empty());
+                    window->SetNeedsRender(true);
+                }
+            }
             if (m_sharedVideoEngine)
             {
+                if (!previous.videoPath.empty() && m_sharedVideoEngine->GetVideoPath() != previous.videoPath)
+                {
+                    m_sharedVideoEngine->SetSource(previous.videoPath);
+                }
                 m_sharedVideoEngine->SetMuted(previous.muted);
             }
-            for (auto& engine : m_perMonitorEngines)
+            for (size_t i = 0; i < m_perMonitorEngines.size(); ++i)
             {
+                auto& engine = m_perMonitorEngines[i];
                 if (engine)
                 {
+                    const std::wstring& overridePath = i < previous.perMonitorVideos.size()
+                        ? previous.perMonitorVideos[i]
+                        : std::wstring{};
+                    const std::wstring& path = overridePath.empty() ? previous.videoPath : overridePath;
+                    if (!path.empty() && engine->GetVideoPath() != path)
+                    {
+                        engine->SetSource(path);
+                    }
                     engine->SetMuted(previous.muted);
                 }
             }
@@ -111,6 +249,17 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
     }
 
     return true;
+}
+
+void MonitorManager::QueueApplySettings(const AppSettings& settings)
+{
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    m_pendingSettings = settings;
+    m_hasPendingSettings = true;
+    if (m_controllerHwnd)
+    {
+        PostMessageW(m_controllerHwnd, WM_APP_APPLY_SETTINGS, 0, 0);
+    }
 }
 
 void MonitorManager::OpenSettings()
@@ -140,6 +289,11 @@ void MonitorManager::OpenSettings()
         displays,
         [this](const AppSettings& settings, bool persist, std::wstring& error)
         {
+            if (persist)
+            {
+                QueueApplySettings(settings);
+                return true;
+            }
             return ApplySettings(settings, persist, &error);
         },
         [this]() { return ToggleWallpaperPause(); }
@@ -168,7 +322,14 @@ bool MonitorManager::Initialize(HINSTANCE hInstance)
     SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, m_originalWallpaper, 0);
 
     // 1. تحميل إعدادات settings.json بجانب ملف الـ exe
-    m_settingsManager.Load(m_settings);
+    const bool settingsLoaded = m_settingsManager.Load(m_settings);
+    LwLog(
+        L"MonitorManager::Initialize: settings loaded=%d useVideoMode=%d displayMode=%d videoPath=%s",
+        settingsLoaded ? 1 : 0,
+        m_settings.useVideoMode ? 1 : 0,
+        static_cast<int>(m_settings.displayMode),
+        m_settings.videoPath.c_str()
+    );
 
     // 2. تهيئة GDI+ لمرة واحدة على مستوى التطبيق (لدعم نمط الدائرة والبديل الاحتياطي)
     Gdiplus::GdiplusStartupInput gdiplusStartupInput;
@@ -294,70 +455,68 @@ bool MonitorManager::FindWorkerW()
         return false;
     }
 
-    // اكتشاف تخطيط سطح المكتب "المرتفع" في ويندوز 11 24H2+:
-    // Progman أصبح بلا سطح إعادة توجيه (WS_EX_NOREDIRECTIONBITMAP)،
-    // وSHELLDLL_DefView أصبح نافذة طبقة (layered) تابعة له مباشرة.
     const LONG_PTR progmanExStyle = GetWindowLongPtrW(m_progman, GWL_EXSTYLE);
     m_raisedDesktop = (progmanExStyle & WS_EX_NOREDIRECTIONBITMAP) != 0;
 
-    if (m_raisedDesktop)
-    {
-        m_defView = FindWindowExW(m_progman, nullptr, L"SHELLDLL_DefView", nullptr);
-        HWND shellWorker = nullptr;
-        if (m_defView)
-        {
-            shellWorker = FindWindowExW(m_progman, m_defView, L"WorkerW", nullptr);
-        }
-
-        // إبقاء WorkerW الخاص بالنظام في أسفل ترتيب النوافذ حتى لا يغطي طبقتنا
-        if (shellWorker)
-        {
-            SetWindowPos(
-                shellWorker,
-                HWND_BOTTOM,
-                0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-            );
-        }
-
-        // في هذا التخطيط نُربط نوافذ الخلفية بـ Progman نفسها (أسفل DefView)
-        m_workerW = m_progman;
-
-        LwLog(
-            L"FindWorkerW: Windows 11 24H2+ layout (Progman has no redirection surface) Progman=0x%p DefView=0x%p system WorkerW=0x%p",
-            m_progman,
-            m_defView,
-            shellWorker
-        );
-
-        return true;
-    }
-
-    // ---------------- التخطيط الكلاسيكي (ويندوز 10 وويندوز 11 حتى 23H2) ----------------
     DWORD_PTR result = 0;
-    SendMessageTimeoutW(m_progman, 0x052C, 0x0000000D, 0x00000001, SMTO_NORMAL, 1000, &result);
+    SetLastError(0);
+    if (!SendMessageTimeoutW(m_progman, 0x052C, 0x0000000D, 0x00000001, SMTO_NORMAL, 1000, &result))
+    {
+        LwLog(L"FindWorkerW: first 0x052C failed error=%lu", GetLastError());
+    }
+    Sleep(200);
 
-    HWND workerW = nullptr;
+    result = 0;
+    SetLastError(0);
+    if (!SendMessageTimeoutW(m_progman, 0x052C, 0x0000000D, 0x00000001, SMTO_NORMAL, 1000, &result))
+    {
+        LwLog(L"FindWorkerW: second 0x052C failed error=%lu", GetLastError());
+    }
+    Sleep(200);
+
+    struct WorkerWSearch
+    {
+        HWND defView = nullptr;
+        HWND workerW = nullptr;
+    };
+
+    WorkerWSearch search;
     EnumWindows([](HWND topHandle, LPARAM lParam) -> BOOL
     {
         HWND shellView = FindWindowExW(topHandle, nullptr, L"SHELLDLL_DefView", nullptr);
         if (shellView != nullptr)
         {
-            HWND* outWorkerW = reinterpret_cast<HWND*>(lParam);
-            *outWorkerW = FindWindowExW(nullptr, topHandle, L"WorkerW", nullptr);
+            auto* result = reinterpret_cast<WorkerWSearch*>(lParam);
+            result->defView = shellView;
+            result->workerW = FindWindowExW(nullptr, topHandle, L"WorkerW", nullptr);
             return FALSE;
         }
         return TRUE;
-    }, reinterpret_cast<LPARAM>(&workerW));
+    }, reinterpret_cast<LPARAM>(&search));
 
-    // خطة بديلة لتوافق Windows 11 24H2+
+    m_defView = search.defView;
+    HWND workerW = search.workerW;
     if (!workerW)
     {
         workerW = FindWindowExW(m_progman, nullptr, L"WorkerW", nullptr);
     }
 
-    m_workerW = workerW;
-    LwLog(L"FindWorkerW: classic layout Progman=0x%p WorkerW=0x%p", m_progman, m_workerW);
+    LwLog(
+        L"FindWorkerW: progman=%p workerW=%p after 0x052C (sleep=200ms)",
+        m_progman,
+        workerW
+    );
+
+    if (!workerW)
+    {
+        m_workerW = m_progman;
+        LwLog(L"FindWorkerW: WorkerW unavailable; using Progman fallback host=%p", m_workerW);
+    }
+    else
+    {
+        m_workerW = workerW;
+    }
+
     return m_workerW != nullptr;
 }
 
@@ -436,6 +595,7 @@ void MonitorManager::DestroyWallpapers()
 
 bool MonitorManager::RebuildWallpapers()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
     DestroyWallpapers();
 
     if (!m_workerW || !IsWindow(m_workerW))
@@ -448,16 +608,63 @@ bool MonitorManager::RebuildWallpapers()
 
     EnumerateMonitors();
 
-    bool wantVideo = m_settings.useVideoMode && !m_settings.videoPath.empty();
+    bool wantVideo = false;
+    if (m_settings.useVideoMode)
+    {
+        if (m_settings.displayMode == DisplayMode::PerMonitor)
+        {
+            for (size_t i = 0; i < m_monitors.size(); ++i)
+            {
+                const std::wstring& overridePath = i < m_settings.perMonitorVideos.size()
+                    ? m_settings.perMonitorVideos[i]
+                    : std::wstring{};
+                const std::wstring& path = overridePath.empty() ? m_settings.videoPath : overridePath;
+                wantVideo = wantVideo || !path.empty();
+            }
+            m_perMonitorEngines.resize(m_monitors.size());
+        }
+        else
+        {
+            wantVideo = !m_settings.videoPath.empty();
+        }
+    }
 
     // تجهيز محركات الفيديو وفق وضع الشاشات المختار
     if (wantVideo && (m_settings.displayMode == DisplayMode::Span || m_settings.displayMode == DisplayMode::Clone))
     {
+        uint32_t outputWidth = 0;
+        uint32_t outputHeight = 0;
+        if (m_settings.displayMode == DisplayMode::Span)
+        {
+            outputWidth = static_cast<uint32_t>(m_virtualBounds.right - m_virtualBounds.left);
+            outputHeight = static_cast<uint32_t>(m_virtualBounds.bottom - m_virtualBounds.top);
+        }
+        else
+        {
+            uint64_t largestMonitorArea = 0;
+            for (const auto& monitor : m_monitors)
+            {
+                const uint32_t width = static_cast<uint32_t>(monitor.bounds.right - monitor.bounds.left);
+                const uint32_t height = static_cast<uint32_t>(monitor.bounds.bottom - monitor.bounds.top);
+                const uint64_t area = static_cast<uint64_t>(width) * height;
+                if (area > largestMonitorArea)
+                {
+                    largestMonitorArea = area;
+                    outputWidth = width;
+                    outputHeight = height;
+                }
+            }
+        }
+
         auto sharedEng = std::make_shared<VideoEngine>();
-        if (sharedEng->Initialize(m_settings.videoPath, m_settings.muted))
+        if (sharedEng->Initialize(m_settings.videoPath, m_settings.muted, outputWidth, outputHeight))
         {
             sharedEng->SetPaused(m_isPausedByPerformance);
             m_sharedVideoEngine = std::move(sharedEng);
+        }
+        else
+        {
+            LwLog(L"RebuildWallpapers: shared video initialization failed for path=%s", m_settings.videoPath.c_str());
         }
     }
 
@@ -469,16 +676,25 @@ bool MonitorManager::RebuildWallpapers()
         {
             if (m_settings.displayMode == DisplayMode::PerMonitor)
             {
-                std::wstring path = (i < m_settings.perMonitorVideos.size() && !m_settings.perMonitorVideos[i].empty())
+                const std::wstring& overridePath = i < m_settings.perMonitorVideos.size()
                     ? m_settings.perMonitorVideos[i]
-                    : m_settings.videoPath;
-
-                auto perEng = std::make_shared<VideoEngine>();
-                if (perEng->Initialize(path, m_settings.muted))
+                    : std::wstring{};
+                const std::wstring& path = overridePath.empty() ? m_settings.videoPath : overridePath;
+                if (!path.empty())
                 {
-                    perEng->SetPaused(m_isPausedByPerformance);
-                    m_perMonitorEngines.push_back(perEng);
-                    windowEngine = perEng;
+                    const uint32_t outputWidth = static_cast<uint32_t>(m_monitors[i].bounds.right - m_monitors[i].bounds.left);
+                    const uint32_t outputHeight = static_cast<uint32_t>(m_monitors[i].bounds.bottom - m_monitors[i].bounds.top);
+                    auto perEng = std::make_shared<VideoEngine>();
+                    if (perEng->Initialize(path, m_settings.muted, outputWidth, outputHeight))
+                    {
+                        perEng->SetPaused(m_isPausedByPerformance);
+                        m_perMonitorEngines[i] = perEng;
+                        windowEngine = perEng;
+                    }
+                    else
+                    {
+                        LwLog(L"RebuildWallpapers: video initialization failed for display %zu path=%s", i, path.c_str());
+                    }
                 }
             }
             else
@@ -493,8 +709,8 @@ bool MonitorManager::RebuildWallpapers()
         if (window->Initialize(
             m_hInstance,
             m_workerW,
-            m_defView,
-            m_raisedDesktop,
+            nullptr,
+            m_workerW == m_progman,
             m_d2dFactory.Get(),
             m_monitors[i].bounds,
             m_virtualBounds,
@@ -519,6 +735,7 @@ bool MonitorManager::RebuildWallpapers()
     }
 
     LwLog(L"RebuildWallpapers: created %zu windows for %zu displays", m_windows.size(), m_monitors.size());
+    LwLog(L"MonitorManager::Initialize/Rebuild: displays=%zu", m_monitors.size());
     return anyCreated;
 }
 
@@ -545,8 +762,21 @@ void MonitorManager::ApplyPerformancePauseState(bool shouldPause)
     }
 }
 
+bool MonitorManager::AnyWallpaperNeedsRender() const
+{
+    for (const auto& window : m_windows)
+    {
+        if (window && window->NeedsRender())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void MonitorManager::Tick(float deltaTime)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
     if (!m_running)
     {
         return;
@@ -562,16 +792,24 @@ void MonitorManager::Tick(float deltaTime)
         return;
     }
 
-    // فك تشفير وتحديث إطار الفيديو مرة واحدة فقط للمحرك المشترك (Span / Clone) أو لكل محرك مستقل
-    if (m_sharedVideoEngine)
+    if (!m_sharedVideoEngine && m_perMonitorEngines.empty() && !AnyWallpaperNeedsRender())
     {
-        m_sharedVideoEngine->TickFrame();
+        return;
     }
-    for (auto& eng : m_perMonitorEngines)
+
+    // لا تُحدّث إطارات الفيديو ولا تستدعِ Media Foundation في نمط الكرة.
+    if (m_settings.useVideoMode)
     {
-        if (eng)
+        if (m_sharedVideoEngine)
         {
-            eng->TickFrame();
+            m_sharedVideoEngine->TickFrame();
+        }
+        for (auto& eng : m_perMonitorEngines)
+        {
+            if (eng)
+            {
+                eng->TickFrame();
+            }
         }
     }
 
@@ -692,6 +930,7 @@ void MonitorManager::RestoreDesktopWallpaper()
 
 void MonitorManager::Shutdown()
 {
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
     if (m_cleanedUp)
     {
         return;
@@ -789,6 +1028,20 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
 
     case WM_APP_SHOW_SETTINGS:
         OpenSettings();
+        return 0;
+
+    case WM_APP_APPLY_SETTINGS:
+        if (m_hasPendingSettings)
+        {
+            std::wstring error;
+            const AppSettings settings = m_pendingSettings;
+            m_hasPendingSettings = false;
+            if (!ApplySettings(settings, true, &error))
+            {
+                LwLog(L"Queued ApplySettings failed: %s", error.c_str());
+                MessageBoxW(m_controllerHwnd, error.c_str(), L"LiveWallpaperMVP Settings", MB_OK | MB_ICONERROR);
+            }
+        }
         return 0;
 
     case WM_TRAYICON:

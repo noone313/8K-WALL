@@ -37,7 +37,7 @@ public:
         HINSTANCE hInstance,
         HWND desktopHost,
         HWND desktopInsertAfter,
-        bool raisedDesktop,
+        bool parentIsProgman,
         ID2D1Factory* d2dFactory,
         const RECT& monitorBounds,
         const RECT& virtualBounds,
@@ -47,6 +47,8 @@ public:
     );
 
     // تحديث الأبعاد والحدود عند تغيير الشاشات (WM_DISPLAYCHANGE)
+    void SetVideoMode(bool useVideoMode) { m_useVideoMode = useVideoMode; m_needsRender = true; }
+
     bool UpdateLayout(
         const RECT& monitorBounds,
         const RECT& virtualBounds,
@@ -64,6 +66,8 @@ public:
 
     HWND GetHwnd() const { return m_hwnd; }
     const RECT& GetMonitorBounds() const { return m_monitorBounds; }
+    bool NeedsRender() const { return m_needsRender; }
+    void SetNeedsRender(bool needsRender) { m_needsRender = needsRender; }
 
 private:
     bool CreateWallpaperWindow(HINSTANCE hInstance);
@@ -92,7 +96,7 @@ private:
     HWND m_hwnd = nullptr;
     HWND m_workerW = nullptr;
     HWND m_desktopInsertAfter = nullptr;
-    bool m_raisedDesktop = false;
+    bool m_parentIsProgman = false;
 
     RECT m_monitorBounds = {};
     RECT m_virtualBounds = {};
@@ -101,6 +105,7 @@ private:
 
     DisplayMode m_displayMode = DisplayMode::Clone;
     bool m_useVideoMode = false;
+    bool m_needsRender = true;
     bool m_cleanedUp = false;
 
     // موارد الرسم المزدوج لـ GDI+ (نمط الدائرة المتحركة)
@@ -115,6 +120,7 @@ private:
     // موارد Direct2D القديمة (خطة بديلة للأنظمة قبل ويندوز 11 24H2)
     ID2D1Factory* m_d2dFactory = nullptr; // مملوك لـ MonitorManager
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_d2dTarget;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> m_wicFactory;
     Microsoft::WRL::ComPtr<ID2D1Bitmap> m_videoBitmap;
     uint32_t m_videoTexWidth = 0;
     uint32_t m_videoTexHeight = 0;

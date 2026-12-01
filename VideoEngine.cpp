@@ -1,7 +1,10 @@
 #include "VideoEngine.h"
+#include "Log.h"
 
 #include <dxgiformat.h>
 #include <mferror.h>
+
+#include <algorithm>
 
 // ---------------- MediaEngineCallback ----------------
 
@@ -61,11 +64,16 @@ VideoEngine::~VideoEngine()
     Shutdown();
 }
 
-bool VideoEngine::Initialize(const std::wstring& videoPath, bool muted)
+bool VideoEngine::Initialize(
+    const std::wstring& videoPath,
+    bool muted,
+    uint32_t outputWidth,
+    uint32_t outputHeight)
 {
     Shutdown();
 
-    if (videoPath.empty() || GetFileAttributesW(videoPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+    if (videoPath.empty() || GetFileAttributesW(videoPath.c_str()) == INVALID_FILE_ATTRIBUTES ||
+        outputWidth == 0 || outputHeight == 0)
     {
         m_hasError = true;
         return false;
@@ -73,6 +81,9 @@ bool VideoEngine::Initialize(const std::wstring& videoPath, bool muted)
 
     m_videoPath = videoPath;
     m_isMuted = muted;
+    m_outputWidth = outputWidth;
+    m_outputHeight = outputHeight;
+    m_pixelFormatLogged = false;
     m_hasError = false;
     m_isReady = false;
     m_isPaused = false;
@@ -189,10 +200,8 @@ void VideoEngine::Shutdown()
 
     {
         std::lock_guard<std::mutex> guard(m_frameMutex);
-        m_framePixels.clear();
         m_videoWidth = 0;
         m_videoHeight = 0;
-        m_frameStride = 0;
         m_frameId = 0;
     }
 
@@ -294,13 +303,28 @@ bool VideoEngine::TickFrame()
         return false;
     }
 
-    if (!EnsureWicBitmap(vw, vh))
+    if (m_outputWidth == 0 || m_outputHeight == 0)
+    {
+        return false;
+    }
+
+    double scale = 1.0;
+    scale = (std::min)(scale, static_cast<double>(m_outputWidth) / vw);
+    scale = (std::min)(scale, static_cast<double>(m_outputHeight) / vh);
+    const uint32_t outputWidth = (std::max)(1u, static_cast<uint32_t>(vw * scale));
+    const uint32_t outputHeight = (std::max)(1u, static_cast<uint32_t>(vh * scale));
+    if (!EnsureWicBitmap(outputWidth, outputHeight))
     {
         return false;
     }
 
     MFVideoNormalizedRect srcNorm = { 0.0f, 0.0f, 1.0f, 1.0f };
-    RECT dstRect = { 0, 0, static_cast<LONG>(vw), static_cast<LONG>(vh) };
+    RECT dstRect = {
+        0,
+        0,
+        static_cast<LONG>(outputWidth),
+        static_cast<LONG>(outputHeight)
+    };
     MFARGB borderColor = { 0, 0, 0, 255 };
 
     // نقل الإطار من خط أنابيب Media Foundation إلى IWICBitmap
@@ -315,38 +339,42 @@ bool VideoEngine::TickFrame()
         return false;
     }
 
-    WICRect lockRect = { 0, 0, static_cast<INT>(vw), static_cast<INT>(vh) };
-    Microsoft::WRL::ComPtr<IWICBitmapLock> lock;
-    if (SUCCEEDED(m_wicBitmap->Lock(&lockRect, WICBitmapLockRead, &lock)))
+    if (!m_pixelFormatLogged)
     {
-        UINT bufferSize = 0;
-        UINT stride = 0;
-        BYTE* data = nullptr;
-        if (SUCCEEDED(lock->GetStride(&stride)) &&
-            SUCCEEDED(lock->GetDataPointer(&bufferSize, &data)) &&
-            data && bufferSize > 0)
+        GUID pixelFormat = {};
+        wchar_t formatText[64] = {};
+        if (SUCCEEDED(m_wicBitmap->GetPixelFormat(&pixelFormat)) &&
+            StringFromGUID2(pixelFormat, formatText, static_cast<int>(_countof(formatText))) > 0)
         {
-            std::lock_guard<std::mutex> guard(m_frameMutex);
-            m_videoWidth = vw;
-            m_videoHeight = vh;
-            m_frameStride = stride;
-            m_framePixels.assign(data, data + bufferSize);
-            ++m_frameId;
-            return true;
+            LwLog(
+                L"VideoEngine: TransferVideoFrame native=%lux%lu output=%ux%u; requested DXGI_FORMAT_B8G8R8A8_UNORM; WIC destination pixel format=%s",
+                vw,
+                vh,
+                outputWidth,
+                outputHeight,
+                formatText
+            );
         }
+        m_pixelFormatLogged = true;
     }
 
-    return false;
+    {
+        std::lock_guard<std::mutex> guard(m_frameMutex);
+        m_videoWidth = outputWidth;
+        m_videoHeight = outputHeight;
+        ++m_frameId;
+        return true;
+    }
 }
 
 bool VideoEngine::ConsumeLatestFrame(
     uint64_t& inOutFrameId,
     uint32_t& outWidth,
     uint32_t& outHeight,
-    const std::function<void(const uint8_t* pixels, uint32_t width, uint32_t height, uint32_t stride)>& uploadFn) const
+    const std::function<void(IWICBitmap* bitmap, uint32_t width, uint32_t height)>& uploadFn) const
 {
     std::lock_guard<std::mutex> guard(m_frameMutex);
-    if (m_frameId == 0 || m_framePixels.empty())
+    if (m_frameId == 0 || !m_wicBitmap)
     {
         return false;
     }
@@ -356,11 +384,53 @@ bool VideoEngine::ConsumeLatestFrame(
 
     if (inOutFrameId != m_frameId)
     {
-        uploadFn(m_framePixels.data(), m_videoWidth, m_videoHeight, m_frameStride);
+        uploadFn(m_wicBitmap.Get(), m_videoWidth, m_videoHeight);
         inOutFrameId = m_frameId;
     }
 
     return true;
+}
+
+bool VideoEngine::SetSource(const std::wstring& videoPath)
+{
+    if (videoPath.empty() || GetFileAttributesW(videoPath.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        return false;
+    }
+    if (!m_mediaEngine)
+    {
+        return Initialize(videoPath, m_isMuted.load(), m_outputWidth, m_outputHeight);
+    }
+
+    BSTR sourceBstr = SysAllocString(videoPath.c_str());
+    if (!sourceBstr)
+    {
+        return false;
+    }
+
+    HRESULT hr = m_mediaEngine->SetSource(sourceBstr);
+    SysFreeString(sourceBstr);
+    if (FAILED(hr))
+    {
+        return false;
+    }
+
+    {
+        std::lock_guard<std::mutex> guard(m_frameMutex);
+        m_videoPath = videoPath;
+        m_videoWidth = 0;
+        m_videoHeight = 0;
+        m_frameId = 0;
+    }
+    m_hasError = false;
+    m_isReady = false;
+    return true;
+}
+
+uint64_t VideoEngine::GetFrameId() const
+{
+    std::lock_guard<std::mutex> guard(m_frameMutex);
+    return m_frameId;
 }
 
 void VideoEngine::SetPaused(bool paused)
