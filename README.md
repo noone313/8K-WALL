@@ -14,7 +14,7 @@ A native Windows live wallpaper application written in C++17. It hosts wallpaper
 - Windows 10 or later (Windows 11 is the primary target).
 - Visual Studio with the Desktop development with C++ workload.
 - MSVC v145 and Windows SDK 10.0.26100.0.
-- Microsoft Edge WebView2 Runtime for Web wallpapers.
+- Microsoft Edge [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) only for Web wallpapers. The WebView2 loader and C++ runtime are statically linked, so the executable does not need separate loader or Visual C++ runtime DLLs.
 
 ## Build
 
