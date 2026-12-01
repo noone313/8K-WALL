@@ -4,10 +4,12 @@
 #include "VideoEngine.h"
 #include "WebWallpaperEngine.h"
 #include "WallpaperWindow.h"
+#include "resource.h"
 
-#include <commdlg.h>
 #include <gdiplus.h>
 #include <shellapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 
@@ -266,18 +268,29 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
             : L"Could not write the new settings.json or restore the previous settings file.");
     }
 
+    UpdateTrayTooltip();
     return true;
 }
 
-void MonitorManager::QueueApplySettings(const AppSettings& settings)
+bool MonitorManager::QueueApplySettings(const AppSettings& settings, std::wstring& error)
 {
     std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    error.clear();
+    if (!m_controllerHwnd)
+    {
+        error = L"Settings could not be queued because the application is shutting down.";
+        return false;
+    }
+
     m_pendingSettings = settings;
     m_hasPendingSettings = true;
-    if (m_controllerHwnd)
+    if (!PostMessageW(m_controllerHwnd, WM_APP_APPLY_SETTINGS, 0, 0))
     {
-        PostMessageW(m_controllerHwnd, WM_APP_APPLY_SETTINGS, 0, 0);
+        m_hasPendingSettings = false;
+        error = L"Settings could not be queued. Please try again.";
+        return false;
     }
+    return true;
 }
 
 void MonitorManager::OpenSettings()
@@ -309,8 +322,7 @@ void MonitorManager::OpenSettings()
         {
             if (persist)
             {
-                QueueApplySettings(settings);
-                return true;
+                return QueueApplySettings(settings, error);
             }
             return ApplySettings(settings, persist, &error);
         },
@@ -326,6 +338,7 @@ bool MonitorManager::ToggleWallpaperPause()
 {
     m_userPaused = !m_userPaused;
     ApplyPerformancePauseState(m_performanceManager.ShouldPause(m_settings));
+    UpdateTrayTooltip();
     return m_userPaused;
 }
 
@@ -785,6 +798,7 @@ void MonitorManager::ApplyPerformancePauseState(bool shouldPause)
             eng->SetPaused(shouldPause);
         }
     }
+    UpdateTrayTooltip();
 }
 
 bool MonitorManager::AnyWallpaperNeedsRender() const
@@ -861,12 +875,41 @@ void MonitorManager::AddTrayIcon()
     nid.uID = TRAY_ICON_ID;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
-    nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(nid.szTip, L"LiveWallpaperMVP - right-click for menu");
+    nid.hIcon = LoadIconW(m_hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
+    if (!nid.hIcon)
+    {
+        nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    }
+    wcscpy_s(nid.szTip, L"LiveWallpaperMVP - Playing");
 
     if (Shell_NotifyIconW(NIM_ADD, &nid))
     {
         m_trayIconAdded = true;
+        UpdateTrayTooltip();
+    }
+    else
+    {
+        LwLog(L"AddTrayIcon: Shell_NotifyIconW failed error=%lu", GetLastError());
+    }
+}
+
+void MonitorManager::UpdateTrayTooltip()
+{
+    if (!m_controllerHwnd || !m_trayIconAdded)
+    {
+        return;
+    }
+
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(NOTIFYICONDATAW);
+    nid.hWnd = m_controllerHwnd;
+    nid.uID = TRAY_ICON_ID;
+    nid.uFlags = NIF_TIP;
+    const wchar_t* status = (m_userPaused || m_isPausedByPerformance) ? L"Paused" : L"Playing";
+    wcscpy_s(nid.szTip, (std::wstring(L"LiveWallpaperMVP - ") + status).c_str());
+    if (!Shell_NotifyIconW(NIM_MODIFY, &nid))
+    {
+        LwLog(L"UpdateTrayTooltip: Shell_NotifyIconW failed error=%lu", GetLastError());
     }
 }
 
@@ -892,14 +935,7 @@ void MonitorManager::ShowTrayContextMenu()
         return;
     }
 
-    const TrayMenuState state = {
-        m_settings.useVideoMode,
-        m_userPaused,
-        m_settings.displayMode,
-        m_settings.muted,
-        m_settings.pauseOnFullscreen,
-        m_settings.pauseOnBattery
-    };
+    const TrayMenuState state = { m_userPaused, m_settings.muted };
     HMENU hMenu = m_trayMenu.Create(state);
     if (!hMenu)
     {
@@ -917,22 +953,94 @@ void MonitorManager::ShowTrayContextMenu()
 
 bool MonitorManager::PromptForVideoFile(std::wstring& outPath) const
 {
-    wchar_t fileBuffer[MAX_PATH] = {};
-    OPENFILENAMEW ofn = {};
-    ofn.lStructSize = sizeof(OPENFILENAMEW);
-    ofn.hwndOwner = m_controllerHwnd;
-    ofn.lpstrFile = fileBuffer;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Video Files (*.mp4;*.wmv)\0*.mp4;*.wmv\0All Files (*.*)\0*.*\0";
-    ofn.nFilterIndex = 1;
-    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-
-    if (GetOpenFileNameW(&ofn))
+    outPath.clear();
+    const auto reportFailure = [this](const wchar_t* operation, HRESULT hr)
     {
-        outPath = fileBuffer;
-        return true;
+        LwLog(L"PromptForVideoFile: %s failed hr=0x%08lX", operation, static_cast<unsigned long>(hr));
+        MessageBoxW(
+            m_controllerHwnd,
+            L"Could not open the video picker. Try again or choose a video from Settings.",
+            L"Video picker",
+            MB_OK | MB_ICONERROR
+        );
+    };
+
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+    HRESULT hr = CoCreateInstance(
+        CLSID_FileOpenDialog,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(dialog.GetAddressOf())
+    );
+    if (FAILED(hr))
+    {
+        reportFailure(L"CoCreateInstance", hr);
+        return false;
     }
-    return false;
+
+    FILEOPENDIALOGOPTIONS options = {};
+    hr = dialog->GetOptions(&options);
+    if (FAILED(hr))
+    {
+        reportFailure(L"GetOptions", hr);
+        return false;
+    }
+    options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR;
+    hr = dialog->SetOptions(options);
+    if (FAILED(hr))
+    {
+        reportFailure(L"SetOptions", hr);
+        return false;
+    }
+
+    static const COMDLG_FILTERSPEC filters[] = {
+        { L"Video files", L"*.mp4;*.wmv;*.avi;*.mkv" },
+        { L"All files", L"*.*" }
+    };
+    hr = dialog->SetTitle(L"Select a video wallpaper");
+    if (SUCCEEDED(hr))
+    {
+        hr = dialog->SetFileTypes(static_cast<UINT>(_countof(filters)), filters);
+    }
+    if (FAILED(hr))
+    {
+        reportFailure(L"Configure file types", hr);
+        return false;
+    }
+
+    hr = dialog->Show(m_controllerHwnd);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+    {
+        return false;
+    }
+    if (FAILED(hr))
+    {
+        reportFailure(L"Show", hr);
+        return false;
+    }
+
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    hr = dialog->GetResult(&item);
+    if (FAILED(hr))
+    {
+        reportFailure(L"GetResult", hr);
+        return false;
+    }
+
+    PWSTR selectedPath = nullptr;
+    hr = item->GetDisplayName(SIGDN_FILESYSPATH, &selectedPath);
+    if (FAILED(hr) || !selectedPath)
+    {
+        if (selectedPath)
+        {
+            CoTaskMemFree(selectedPath);
+        }
+        reportFailure(L"GetDisplayName", FAILED(hr) ? hr : E_POINTER);
+        return false;
+    }
+    outPath = selectedPath;
+    CoTaskMemFree(selectedPath);
+    return true;
 }
 
 void MonitorManager::RestoreDesktopWallpaper()
@@ -1061,9 +1169,14 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
             std::wstring error;
             const AppSettings settings = m_pendingSettings;
             m_hasPendingSettings = false;
-            if (!ApplySettings(settings, true, &error))
+            const bool succeeded = ApplySettings(settings, true, &error);
+            if (m_settingsWindow)
             {
-                LwLog(L"Queued ApplySettings failed: %s", error.c_str());
+                m_settingsWindow->CompleteApply(succeeded, error);
+            }
+            else if (!succeeded)
+            {
+                LwLog(L"Queued ApplySettings failed after settings window closed: %s", error.c_str());
                 MessageBoxW(m_controllerHwnd, error.c_str(), L"LiveWallpaperMVP Settings", MB_OK | MB_ICONERROR);
             }
         }

@@ -2,6 +2,9 @@
 #include <windows.h>
 #include "resource.h"
 
+1 24 "LiveWallpaperMVP.manifest"
+IDI_APP_ICON ICON "assets\\LiveWallpaperMVP.ico"
+
 STRINGTABLE
 BEGIN
 	IDS_APP_TITLE "LiveWallpaperMVP"

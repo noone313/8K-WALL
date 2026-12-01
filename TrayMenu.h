@@ -6,12 +6,8 @@
 
 struct TrayMenuState
 {
-	bool videoMode = false;
 	bool paused = false;
-	DisplayMode displayMode = DisplayMode::Clone;
 	bool muted = true;
-	bool pauseOnFullscreen = true;
-	bool pauseOnBattery = false;
 };
 
 enum TrayCommandId : UINT

@@ -34,6 +34,7 @@ public:
 
 	bool Show();
 	HWND GetHwnd() const { return m_hwnd; }
+	void CompleteApply(bool succeeded, const std::wstring& error);
 
 private:
 	enum ControlId : int
@@ -56,24 +57,73 @@ private:
 		IDC_MEMORY,
 		IDC_RESET,
 		IDC_SAVE,
-		IDC_CANCEL
+		IDC_CANCEL,
+		IDC_MODE_BALL,
+		IDC_NAV_WALLPAPER,
+		IDC_NAV_DISPLAY,
+		IDC_NAV_PERFORMANCE,
+		IDC_NAV_GENERAL,
+		IDC_PAGE_TITLE,
+		IDC_PAGE_DESCRIPTION,
+		IDC_EMPTY_GUIDANCE,
+		IDC_DISPLAY_DESCRIPTION,
+		IDC_STATUS,
+		IDC_PROJECT_LINK,
+		IDC_APPLY,
+		IDC_VIDEO_ERROR,
+		IDC_WEB_ERROR,
+		IDC_DISPLAY_ERROR
+	};
+
+	enum class Page
+	{
+		Wallpaper,
+		Display,
+		Performance,
+		General
+	};
+
+	enum class WallpaperMode
+	{
+		Ball,
+		Video,
+		Web
 	};
 
 	bool CreateControls();
 	void PopulateControls(const AppSettings& settings);
 	bool ReadControls(AppSettings& settings);
+	void ShowPage(Page page);
+	void SetWallpaperMode(WallpaperMode mode);
+	void UpdateWallpaperFields();
+	void UpdateDisplayDescription();
 	void UpdateMonitorRows();
 	void BrowseVideoPath();
 	void BrowseWebPackage();
 	void ChooseMonitorVideo();
 	void PreviewVideo();
 	void SaveAndClose();
+	void BeginApply(bool closeAfterApply);
 	void CancelAndClose();
 	void UpdateMemoryLabel();
 	void UpdatePauseButton();
+	void UpdateDirtyState();
+	bool UpdateValidation();
+	bool ValidateSettings(const AppSettings& settings, std::wstring& videoError, std::wstring& webError, std::wstring& displayError) const;
+	void SetInputsEnabled(bool enabled);
+	void CreateTooltips();
+	void AddTooltip(HWND control, const wchar_t* text);
+	bool RestoreWindowPlacement();
+	void SaveWindowPlacement() const;
+	void ApplyWindowTheme();
+	void UpdateThemeResources();
+	void RefreshFont();
+	void LayoutControls();
+	void DrawCustomButton(const DRAWITEMSTRUCT& drawItem) const;
 	void ShowError(const std::wstring& message) const;
 
 	static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+	static LRESULT CALLBACK ControlSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR referenceData);
 	LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
 	HINSTANCE m_instance = nullptr;
@@ -85,7 +135,23 @@ private:
 	HWND m_monitorList = nullptr;
 	HWND m_memoryLabel = nullptr;
 	HWND m_pauseButton = nullptr;
+	HWND m_statusLabel = nullptr;
+	HWND m_tooltip = nullptr;
 	HFONT m_font = nullptr;
+	HFONT m_headingFont = nullptr;
+	HBRUSH m_backgroundBrush = nullptr;
+	HBRUSH m_sidebarBrush = nullptr;
+	HBRUSH m_surfaceBrush = nullptr;
+	UINT m_dpi = 96;
+	bool m_darkMode = false;
+	bool m_highContrast = false;
+	COLORREF m_backgroundColor = 0;
+	COLORREF m_sidebarColor = 0;
+	COLORREF m_surfaceColor = 0;
+	COLORREF m_textColor = 0;
+	COLORREF m_mutedTextColor = 0;
+	COLORREF m_accentColor = 0;
+	COLORREF m_borderColor = 0;
 
 	AppSettings m_initialSettings;
 	AppSettings m_pendingSettings;
@@ -95,4 +161,13 @@ private:
 	TogglePauseCallback m_togglePause;
 	bool m_initialStartupEnabled = false;
 	bool m_previewed = false;
+	bool m_applyPending = false;
+	bool m_dirty = false;
+	bool m_closeAfterApply = false;
+	bool m_startupChangedForPending = false;
+	bool m_startupBeforePending = false;
+	bool m_pendingStartupEnabled = false;
+	AppSettings m_applySettings;
+	Page m_activePage = Page::Wallpaper;
+	WallpaperMode m_wallpaperMode = WallpaperMode::Ball;
 };
