@@ -372,6 +372,8 @@ FodyWeavers.xsd
 # Code-signing private keys and generated release packages
 *.pfx
 *.p12
+*.cer
+*.crt
 *.pvk
 *.key
 *.snk
@@ -379,4 +381,5 @@ FodyWeavers.xsd
 /certificates/
 /signing/
 /dist/
+*.exe
 *.msi

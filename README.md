@@ -30,16 +30,43 @@ Build outputs, local settings, logs, and editor backups are not tracked in Git.
 
 ## Signed releases
 
-The repository includes an Inno Setup installer and a GitHub Actions workflow at `.github/workflows/signed-release.yml`. The installer is a per-user setup EXE (not an MSI), uses a writable location under Local AppData because settings are stored beside the app, and installs the WebView2 Runtime when needed. The workflow builds both the portable EXE and setup EXE, signs and verifies both, then publishes them as assets for a new `vMAJOR.MINOR.PATCH` tag.
+The Inno Setup installer is a per-user setup EXE (not MSI), installed at `{localappdata}\LiveWallpaperMVP` so the app can write `settings.json` beside itself. It installs the Microsoft WebView2 Runtime if missing; this requires internet access. See [installer/LiveWallpaperMVP.iss](./installer/LiveWallpaperMVP.iss).
 
-Before creating a release tag, add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
+For local signing, use [scripts/Sign-Release.ps1](./scripts/Sign-Release.ps1). To create a test-only self-signed PFX and sign both the app and an already-built installer:
 
-- `WINDOWS_CODESIGN_PFX_BASE64`: base64 contents of the PFX issued by your trusted code-signing provider.
-- `WINDOWS_CODESIGN_PFX_PASSWORD`: password for that PFX.
+```powershell
+.\scripts\Sign-Release.ps1 `
+    -ExecutablePath .\dist\LiveWallpaperMVP.exe `
+    -InstallerPath .\dist\LiveWallpaperMVP-1.0.2-win-x64-setup.exe `
+    -CreateTestCertificate
+```
 
-For public releases, obtain an Authenticode code-signing certificate from a trusted CA. The CA validates the publisher identity; a self-signed certificate is only for local testing. The PFX must contain the signing private key and be exportable for this workflow. If the CA provides a hardware token or cloud-only key instead, use that provider's signing integration rather than exporting or copying its private key.
+The script prompts for a PFX password and stores the test PFX under Local AppData, outside the repository. Self-signed certificates are not trusted on other computers; Windows may report `NotTrusted` or `UnknownError` for the untrusted chain, which the script distinguishes from a missing or invalid signature. Never distribute a self-signed certificate to suppress Windows warnings.
 
-Encode the PFX locally and copy the result directly into the secret field; do not save the base64 output in the repository:
+For public releases, obtain an Authenticode code-signing certificate from a trusted CA. The CA verifies the publisher identity. A PFX must contain the private key and be exportable for this workflow; if the CA uses a hardware token or cloud-only key, use its signing integration instead. To sign locally with a CA-issued PFX:
+
+```powershell
+.\scripts\Sign-Release.ps1 `
+    -ExecutablePath .\dist\LiveWallpaperMVP.exe `
+    -InstallerPath .\dist\LiveWallpaperMVP-1.0.2-win-x64-setup.exe `
+    -PfxPath C:\secure\publisher.pfx
+```
+
+The script prompts for the PFX password, imports the certificate into the current user's Personal (`CurrentUser\My`) store, signs with SHA-256 and a timestamp, then runs `signtool verify /pa /all /v` and `Get-AuthenticodeSignature` on both files. A trusted signature should report `Valid`. Never put the PFX or password in the repository. For isolated self-signed tests only, export the public `.cer` and import it into the test machine's user stores:
+
+```powershell
+Import-Certificate -FilePath .\LiveWallpaperMVP-test.cer -CertStoreLocation Cert:\CurrentUser\Root
+Import-Certificate -FilePath .\LiveWallpaperMVP-test.cer -CertStoreLocation Cert:\CurrentUser\TrustedPublisher
+```
+
+Remove it from both stores after testing. Never trust an unknown certificate or disable SmartScreen/antivirus. Trusted CA chains are normally installed automatically.
+
+The workflow at [.github/workflows/signed-release.yml](./.github/workflows/signed-release.yml) builds `Release|x64`, signs and verifies both executables, and publishes them when a new `vMAJOR.MINOR.PATCH` tag is pushed. Before tagging, add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `WINDOWS_PFX_BASE64`: base64 contents of the trusted CA-issued PFX.
+- `WINDOWS_PFX_PASSWORD`: password for that PFX.
+
+Encode the PFX locally and paste it directly into the secret field; do not save the base64 value in the repository:
 
 ```powershell
 $pfxBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\secure\publisher.pfx"))
@@ -47,86 +74,9 @@ Set-Clipboard -Value $pfxBase64
 Remove-Variable pfxBase64
 ```
 
-Clear the clipboard after pasting the value into GitHub Secrets.
+Clear the clipboard after pasting. The workflow extracts the PFX to the runner's temporary directory and deletes it in an `always()` cleanup step. It uses `http://timestamp.digicert.com` by default; set the Actions variable `SIGNING_TIMESTAMP_URL` if your CA specifies another RFC 3161 timestamp service. Restrict who can push `v*` tags because those runs use the signing secrets.
 
-The workflow uses `http://timestamp.digicert.com` by default. If your certificate provider specifies another RFC 3161 timestamp service, add a repository Actions variable named `SIGNING_TIMESTAMP_URL`. The PFX is written only to the runner's temporary directory and removed after signing. The workflow runs only for version tags; restrict who may create `v*` tags, since that workflow can use the signing secrets.
-
-For local testing only, create a self-signed certificate in the current user's certificate store:
-
-```powershell
-$testCert = New-SelfSignedCertificate `
-    -Type CodeSigningCert `
-    -Subject "CN=LiveWallpaperMVP Test" `
-    -CertStoreLocation Cert:\CurrentUser\My `
-    -KeyAlgorithm RSA `
-    -KeyLength 3072 `
-    -HashAlgorithm SHA256 `
-    -NotAfter (Get-Date).AddDays(30)
-
-signtool sign /sha1 $testCert.Thumbprint /s My /fd SHA256 .\dist\LiveWallpaperMVP.exe
-Get-AuthenticodeSignature .\dist\LiveWallpaperMVP.exe |
-    Format-List Status, StatusMessage, SignerCertificate
-```
-
-A self-signed signature is not trusted on other computers; `NotTrusted` is expected unless you explicitly trust that test certificate on an isolated test machine. Do not distribute a self-signed certificate as a way to bypass Windows warnings.
-
-If you need to test Windows trust behavior, export only the public certificate and trust it on a disposable test machine:
-
-```powershell
-Export-Certificate -Cert $testCert -FilePath .\dist\LiveWallpaperMVP-test.cer
-Import-Certificate -FilePath .\dist\LiveWallpaperMVP-test.cer `
-    -CertStoreLocation Cert:\CurrentUser\Root
-Import-Certificate -FilePath .\dist\LiveWallpaperMVP-test.cer `
-    -CertStoreLocation Cert:\CurrentUser\TrustedPublisher
-```
-
-Remove that test certificate from both stores after testing. Never import an unknown publisher's certificate or install a test root certificate on a general-purpose computer.
-
-For a CA-issued certificate, install the PFX on the signing computer in the Personal (`CurrentUser\My`) store if signing from the certificate store. Do not put the private PFX in Trusted Root or send it to users. CA-issued roots and intermediates are normally trusted automatically; if a CA-provided intermediate is genuinely missing, verify it with the CA and install only that public intermediate in the Intermediate Certification Authorities store.
-
-For a trusted PFX, sign files locally with SignTool and a timestamp. Enter the PFX password at the hidden prompt rather than putting it in the command or shell history:
-
-```powershell
-$signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
-    Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
-    Select-Object -First 1 -ExpandProperty FullName
-
-$securePassword = Read-Host "PFX password" -AsSecureString
-$passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
-try {
-    $env:CODE_SIGNING_PFX_PASSWORD =
-        [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
-    $files = @(
-        ".\dist\LiveWallpaperMVP.exe",
-        ".\dist\LiveWallpaperMVP-1.0.2-win-x64-setup.exe"
-    )
-    foreach ($file in $files) {
-        & $signTool sign /f .\publisher.pfx /p $env:CODE_SIGNING_PFX_PASSWORD /fd SHA256 `
-            /tr http://timestamp.digicert.com /td SHA256 $file
-        if ($LASTEXITCODE -ne 0) { throw "Signing failed: $file" }
-        & $signTool verify /pa /all /v $file
-        if ($LASTEXITCODE -ne 0) { throw "Signature verification failed: $file" }
-        Get-AuthenticodeSignature $file |
-            Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
-    }
-}
-finally {
-    Remove-Item Env:\CODE_SIGNING_PFX_PASSWORD -ErrorAction SilentlyContinue
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
-}
-```
-
-Never put the real PFX password in a script, command history, or repository file. For a trusted certificate, `Get-AuthenticodeSignature` should report `Valid`, and `signtool verify` should exit successfully. The workflow performs these checks for both the app and installer before publishing. After the changes are pushed and both Actions secrets are configured, create a new tag (do not reuse an existing release tag):
-
-```powershell
-git push origin develop
-git tag v1.0.2
-git push origin v1.0.2
-```
-
-The workflow builds, signs, verifies, and publishes both files to the GitHub Release for that tag. If the CA-issued PFX is too large for GitHub's secret-size limit or the key is non-exportable, use the CA's cloud/HSM signing integration instead of committing or splitting the key.
-
-Windows SmartScreen may still show a warning for a new publisher or a file with little reputation. Check the displayed publisher and the **Digital Signatures** tab in file Properties; do not disable SmartScreen or antivirus. A trusted CA-issued certificate normally chains to a Windows-trusted root automatically. Only install a certificate manually when you have independently verified its publisher and thumbprint; never trust an unknown certificate to suppress a warning.
+After adding the secrets, create a new tag (do not reuse an existing release tag), for example `v1.0.2`, to start the build and publish the signed EXE and installer. Windows SmartScreen may still warn about a new publisher or a file with little reputation. Check the displayed publisher and the **Digital Signatures** tab; do not disable protection.
 
 ## Web wallpapers
 
