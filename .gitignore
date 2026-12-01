@@ -378,6 +378,10 @@ FodyWeavers.xsd
 *.key
 *.snk
 *.pem
+*.b64
+*.base64
+*.password
+*.password.*
 /certificates/
 /signing/
 /dist/

@@ -61,6 +61,8 @@ Import-Certificate -FilePath .\LiveWallpaperMVP-test.cer -CertStoreLocation Cert
 
 Remove it from both stores after testing. Never trust an unknown certificate or disable SmartScreen/antivirus. Trusted CA chains are normally installed automatically.
 
+For an automatically installed test certificate, the local signing script creates `LiveWallpaperMVP-Test.cer` beside the PFX and outside the repository. The test installer includes that public certificate only when the GitHub workflow is signing with a self-signed PFX; it adds the certificate to the current user's `Root` and `TrustedPublisher` stores during installation. This trust is test-only and must not be used with an unknown or production publisher.
+
 The workflow at [.github/workflows/signed-release.yml](./.github/workflows/signed-release.yml) builds `Release|x64`, signs and verifies both executables, and publishes them when a new `vMAJOR.MINOR.PATCH` tag is pushed. Before tagging, add these repository Actions secrets under **Settings → Secrets and variables → Actions**:
 
 - `WINDOWS_PFX_BASE64`: base64 contents of the trusted CA-issued PFX.

@@ -2,6 +2,10 @@
   #define AppVersion "1.0.0"
 #endif
 
+#ifndef InstallTestCertificate
+  #define InstallTestCertificate "0"
+#endif
+
 [Setup]
 AppId={{A8C3E1D4-7B2F-4E91-9A1C-4D5F6E7A8B9C}
 AppName=LiveWallpaperMVP
@@ -33,6 +37,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "..\dist\LiveWallpaperMVP.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\dist\MicrosoftEdgeWebView2Setup.exe"; DestDir: "{tmp}"; Check: not IsWebView2RuntimeInstalled
+#if InstallTestCertificate == "1"
+Source: "..\dist\LiveWallpaperMVP-Test.cer"; DestDir: "{tmp}"; Flags: deleteafterinstall
+#endif
 
 [Icons]
 Name: "{autoprograms}\LiveWallpaperMVP"; Filename: "{app}\LiveWallpaperMVP.exe"
@@ -87,4 +94,41 @@ begin
       );
     end;
   end;
+
+#if InstallTestCertificate == "1"
+  if CurStep = ssPostInstall then
+  begin
+    if not Exec(
+      'certutil.exe',
+      '-user -addstore Root "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    ) or (ResultCode <> 0) then
+    begin
+      MsgBox(
+        'The test publisher certificate could not be added to the user Trusted Root store. The application may still show an unknown-publisher warning.',
+        mbInformation,
+        MB_OK
+      );
+    end;
+
+    if not Exec(
+      'certutil.exe',
+      '-user -addstore TrustedPublisher "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode
+    ) or (ResultCode <> 0) then
+    begin
+      MsgBox(
+        'The test publisher certificate could not be added to the user Trusted Publisher store.',
+        mbInformation,
+        MB_OK
+      );
+    end;
+  end;
+#endif
 end;

@@ -1,14 +1,15 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [string]$ExecutablePath,
 
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [string]$InstallerPath,
 
     [string]$PfxPath,
 
     [switch]$CreateTestCertificate,
+    [switch]$CreateTestCertificateOnly,
 
     [Security.SecureString]$PfxPassword,
 
@@ -22,6 +23,12 @@ $repositoryPrefix = $repositoryRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySepa
 
 if ($CreateTestCertificate -and -not [string]::IsNullOrWhiteSpace($PfxPath)) {
     throw 'Do not combine -CreateTestCertificate with -PfxPath. The test PFX is generated outside the repository.'
+}
+if ($CreateTestCertificateOnly -and $CreateTestCertificate) {
+    throw 'Do not combine -CreateTestCertificateOnly with -CreateTestCertificate.'
+}
+if ($CreateTestCertificateOnly) {
+    $CreateTestCertificate = $true
 }
 if (-not $CreateTestCertificate -and [string]::IsNullOrWhiteSpace($PfxPath)) {
     throw 'Specify -PfxPath for a CA-issued PFX, or use -CreateTestCertificate for local testing.'
@@ -66,6 +73,19 @@ if ($CreateTestCertificate) {
             -FilePath $PfxPath `
             -Password $PfxPassword `
             -Force | Out-Null
+
+        $publicCertificatePath = Join-Path (Split-Path -Parent $PfxPath) 'LiveWallpaperMVP-Test.cer'
+        Export-Certificate `
+            -Cert $signingCertificate `
+            -FilePath $publicCertificatePath `
+            -Type CERT `
+            -Force | Out-Null
+        Write-Output "Created a public test certificate outside the repository: $publicCertificatePath"
+
+        $distCertificatePath = Join-Path $repositoryRoot 'dist\LiveWallpaperMVP-Test.cer'
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $distCertificatePath) | Out-Null
+        Copy-Item -LiteralPath $publicCertificatePath -Destination $distCertificatePath -Force
+        Write-Output "Prepared the test certificate for installer embedding: $distCertificatePath"
     }
     catch {
         Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($signingCertificate.Thumbprint)" -Force -ErrorAction SilentlyContinue
@@ -116,6 +136,11 @@ else {
 $now = Get-Date
 if ($now -lt $signingCertificate.NotBefore -or $now -gt $signingCertificate.NotAfter) {
     throw 'The signing certificate is not currently within its validity period.'
+}
+
+if ($CreateTestCertificateOnly) {
+    Write-Output "Test certificate created with thumbprint: $($signingCertificate.Thumbprint)"
+    return
 }
 
 $windowsKitsBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
