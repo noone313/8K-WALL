@@ -34,6 +34,7 @@ public:
 
 	bool Show();
 	HWND GetHwnd() const { return m_hwnd; }
+	void CompleteApply(bool succeeded, const std::wstring& error);
 
 private:
 	enum ControlId : int
@@ -68,7 +69,10 @@ private:
 		IDC_DISPLAY_DESCRIPTION,
 		IDC_STATUS,
 		IDC_PROJECT_LINK,
-		IDC_APPLY
+		IDC_APPLY,
+		IDC_VIDEO_ERROR,
+		IDC_WEB_ERROR,
+		IDC_DISPLAY_ERROR
 	};
 
 	enum class Page
@@ -91,15 +95,25 @@ private:
 	void ChooseMonitorVideo();
 	void PreviewVideo();
 	void SaveAndClose();
+	void BeginApply(bool closeAfterApply);
 	void CancelAndClose();
 	void UpdateMemoryLabel();
 	void UpdatePauseButton();
+	void UpdateDirtyState();
+	bool UpdateValidation();
+	bool ValidateSettings(const AppSettings& settings, std::wstring& videoError, std::wstring& webError, std::wstring& displayError) const;
+	void SetInputsEnabled(bool enabled);
+	void CreateTooltips();
+	void AddTooltip(HWND control, const wchar_t* text);
+	bool RestoreWindowPlacement();
+	void SaveWindowPlacement() const;
 	void ApplyWindowTheme();
 	void RefreshFont();
 	void LayoutControls();
 	void ShowError(const std::wstring& message) const;
 
 	static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+	static LRESULT CALLBACK ControlSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR referenceData);
 	LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam);
 
 	HINSTANCE m_instance = nullptr;
@@ -112,6 +126,7 @@ private:
 	HWND m_memoryLabel = nullptr;
 	HWND m_pauseButton = nullptr;
 	HWND m_statusLabel = nullptr;
+	HWND m_tooltip = nullptr;
 	HFONT m_font = nullptr;
 	UINT m_dpi = 96;
 
@@ -123,5 +138,12 @@ private:
 	TogglePauseCallback m_togglePause;
 	bool m_initialStartupEnabled = false;
 	bool m_previewed = false;
+	bool m_applyPending = false;
+	bool m_dirty = false;
+	bool m_closeAfterApply = false;
+	bool m_startupChangedForPending = false;
+	bool m_startupBeforePending = false;
+	bool m_pendingStartupEnabled = false;
+	AppSettings m_applySettings;
 	Page m_activePage = Page::Wallpaper;
 };

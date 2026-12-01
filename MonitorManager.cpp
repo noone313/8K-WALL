@@ -269,15 +269,25 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
     return true;
 }
 
-void MonitorManager::QueueApplySettings(const AppSettings& settings)
+bool MonitorManager::QueueApplySettings(const AppSettings& settings, std::wstring& error)
 {
     std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    error.clear();
+    if (!m_controllerHwnd)
+    {
+        error = L"Settings could not be queued because the application is shutting down.";
+        return false;
+    }
+
     m_pendingSettings = settings;
     m_hasPendingSettings = true;
-    if (m_controllerHwnd)
+    if (!PostMessageW(m_controllerHwnd, WM_APP_APPLY_SETTINGS, 0, 0))
     {
-        PostMessageW(m_controllerHwnd, WM_APP_APPLY_SETTINGS, 0, 0);
+        m_hasPendingSettings = false;
+        error = L"Settings could not be queued. Please try again.";
+        return false;
     }
+    return true;
 }
 
 void MonitorManager::OpenSettings()
@@ -309,8 +319,7 @@ void MonitorManager::OpenSettings()
         {
             if (persist)
             {
-                QueueApplySettings(settings);
-                return true;
+                return QueueApplySettings(settings, error);
             }
             return ApplySettings(settings, persist, &error);
         },
@@ -1061,9 +1070,14 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
             std::wstring error;
             const AppSettings settings = m_pendingSettings;
             m_hasPendingSettings = false;
-            if (!ApplySettings(settings, true, &error))
+            const bool succeeded = ApplySettings(settings, true, &error);
+            if (m_settingsWindow)
             {
-                LwLog(L"Queued ApplySettings failed: %s", error.c_str());
+                m_settingsWindow->CompleteApply(succeeded, error);
+            }
+            else if (!succeeded)
+            {
+                LwLog(L"Queued ApplySettings failed after settings window closed: %s", error.c_str());
                 MessageBoxW(m_controllerHwnd, error.c_str(), L"LiveWallpaperMVP Settings", MB_OK | MB_ICONERROR);
             }
         }

@@ -58,7 +58,7 @@ public:
     static constexpr UINT WM_APP_SHOW_SETTINGS = WM_APP + 20;
     static constexpr UINT WM_APP_APPLY_SETTINGS = WM_APP + 21;
 
-    void QueueApplySettings(const AppSettings& settings);
+    bool QueueApplySettings(const AppSettings& settings, std::wstring& error);
 
 private:
     static constexpr UINT HOTKEY_EXIT_ID = 1;
