@@ -37,7 +37,7 @@ For local signing, use [scripts/Sign-Release.ps1](./scripts/Sign-Release.ps1). T
 ```powershell
 .\scripts\Sign-Release.ps1 `
     -ExecutablePath .\dist\LiveWallpaperMVP.exe `
-    -InstallerPath .\dist\LiveWallpaperMVP-1.0.2-win-x64-setup.exe `
+    -InstallerPath .\dist\LiveWallpaperMVP-1.0.3-win-x64-setup.exe `
     -CreateTestCertificate
 ```
 
@@ -48,7 +48,7 @@ For public releases, obtain an Authenticode code-signing certificate from a trus
 ```powershell
 .\scripts\Sign-Release.ps1 `
     -ExecutablePath .\dist\LiveWallpaperMVP.exe `
-    -InstallerPath .\dist\LiveWallpaperMVP-1.0.2-win-x64-setup.exe `
+    -InstallerPath .\dist\LiveWallpaperMVP-1.0.3-win-x64-setup.exe `
     -PfxPath C:\secure\publisher.pfx
 ```
 
@@ -76,7 +76,7 @@ Remove-Variable pfxBase64
 
 Clear the clipboard after pasting. The workflow extracts the PFX to the runner's temporary directory and deletes it in an `always()` cleanup step. It uses `http://timestamp.digicert.com` by default; set the Actions variable `SIGNING_TIMESTAMP_URL` if your CA specifies another RFC 3161 timestamp service. Restrict who can push `v*` tags because those runs use the signing secrets.
 
-After adding the secrets, create a new tag (do not reuse an existing release tag), for example `v1.0.2`, to start the build and publish the signed EXE and installer. Windows SmartScreen may still warn about a new publisher or a file with little reputation. Check the displayed publisher and the **Digital Signatures** tab; do not disable protection.
+After adding the secrets, create a new tag (do not reuse an existing release tag), for example `v1.0.3`, to start the build and publish the signed EXE and installer. Windows SmartScreen may still warn about a new publisher or a file with little reputation. Check the displayed publisher and the **Digital Signatures** tab; do not disable protection.
 
 ## Web wallpapers
 
