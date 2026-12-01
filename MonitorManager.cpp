@@ -2,6 +2,7 @@
 #include "Log.h"
 #include "SettingsWindow.h"
 #include "VideoEngine.h"
+#include "WebWallpaperEngine.h"
 #include "WallpaperWindow.h"
 
 #include <commdlg.h>
@@ -68,11 +69,27 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
             }
         }
     }
+    if (newSettings.useWebMode)
+    {
+        if (newSettings.useVideoMode)
+        {
+            return fail(L"Select either a video wallpaper or a Web wallpaper, not both.");
+        }
+
+        std::wstring resolvedPackagePath;
+        if (!WebWallpaperEngine::ResolvePackageDirectory(newSettings.webPackagePath, resolvedPackagePath))
+        {
+            return fail(L"The selected Web package must be a local folder containing index.html.");
+        }
+    }
 
     const AppSettings previous = m_settings;
     const bool changedVideoPath = previous.videoPath != newSettings.videoPath;
     const bool changedPerMonitorPaths = previous.perMonitorVideos != newSettings.perMonitorVideos;
     const bool changedVideoMode = previous.useVideoMode != newSettings.useVideoMode;
+    const bool changedWebPackagePath = newSettings.useWebMode &&
+        previous.webPackagePath != newSettings.webPackagePath;
+    const bool changedWebMode = previous.useWebMode != newSettings.useWebMode;
     const bool changedMuted = previous.muted != newSettings.muted;
 
     bool engineNeedsRebuild = false;
@@ -99,7 +116,7 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
         }
     }
     const bool rebuild = previous.displayMode != newSettings.displayMode || engineNeedsRebuild ||
-        changedVideoMode ||
+        changedVideoMode || changedWebMode || changedWebPackagePath ||
         (newSettings.displayMode == DisplayMode::PerMonitor &&
             (changedVideoPath || changedPerMonitorPaths));
 
@@ -186,7 +203,8 @@ bool MonitorManager::ApplySettings(const AppSettings& newSettings, bool persist,
         }
     }
 
-    if (changedVideoPath || changedPerMonitorPaths || changedVideoMode)
+    if (changedVideoPath || changedPerMonitorPaths || changedVideoMode ||
+        changedWebMode || changedWebPackagePath)
     {
         for (auto& window : m_windows)
         {
@@ -501,12 +519,6 @@ bool MonitorManager::FindWorkerW()
         workerW = FindWindowExW(m_progman, nullptr, L"WorkerW", nullptr);
     }
 
-    LwLog(
-        L"FindWorkerW: progman=%p workerW=%p after 0x052C (sleep=200ms)",
-        m_progman,
-        workerW
-    );
-
     if (!workerW)
     {
         m_workerW = m_progman;
@@ -657,7 +669,8 @@ bool MonitorManager::RebuildWallpapers()
         }
 
         auto sharedEng = std::make_shared<VideoEngine>();
-        if (sharedEng->Initialize(m_settings.videoPath, m_settings.muted, outputWidth, outputHeight))
+        const WallpaperDefinition source{ WallpaperType::Video, m_settings.videoPath };
+        if (sharedEng->Initialize(source, m_settings.muted, outputWidth, outputHeight))
         {
             sharedEng->SetPaused(m_isPausedByPerformance);
             m_sharedVideoEngine = std::move(sharedEng);
@@ -685,7 +698,8 @@ bool MonitorManager::RebuildWallpapers()
                     const uint32_t outputWidth = static_cast<uint32_t>(m_monitors[i].bounds.right - m_monitors[i].bounds.left);
                     const uint32_t outputHeight = static_cast<uint32_t>(m_monitors[i].bounds.bottom - m_monitors[i].bounds.top);
                     auto perEng = std::make_shared<VideoEngine>();
-                    if (perEng->Initialize(path, m_settings.muted, outputWidth, outputHeight))
+                    const WallpaperDefinition source{ WallpaperType::Video, path };
+                    if (perEng->Initialize(source, m_settings.muted, outputWidth, outputHeight))
                     {
                         perEng->SetPaused(m_isPausedByPerformance);
                         m_perMonitorEngines[i] = perEng;
@@ -718,6 +732,17 @@ bool MonitorManager::RebuildWallpapers()
             useVideoForWindow,
             windowEngine))
         {
+            if (m_settings.useWebMode)
+            {
+                const WallpaperDefinition source{ WallpaperType::Web, m_settings.webPackagePath };
+                if (!window->SetWebWallpaper(source))
+                {
+                    LwLog(L"RebuildWallpapers: could not initialize Web wallpaper for display %zu", i);
+                    window->Shutdown();
+                    DestroyWallpapers();
+                    return false;
+                }
+            }
             m_windows.push_back(std::move(window));
             anyCreated = true;
         }
@@ -1078,6 +1103,7 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
         {
             AppSettings updated = m_settings;
             updated.useVideoMode = false;
+            updated.useWebMode = false;
             ApplySettings(updated);
             return 0;
         }
@@ -1093,6 +1119,7 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
                 }
             }
             updated.useVideoMode = true;
+            updated.useWebMode = false;
             ApplySettings(updated);
             return 0;
         }
@@ -1105,6 +1132,7 @@ LRESULT MonitorManager::HandleControllerMessage(UINT uMsg, WPARAM wParam, LPARAM
                 AppSettings updated = m_settings;
                 updated.videoPath = chosenPath;
                 updated.useVideoMode = true;
+                updated.useWebMode = false;
                 ApplySettings(updated);
             }
             return 0;

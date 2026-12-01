@@ -41,11 +41,14 @@ private:
 		IDC_VIDEO_PATH = 1001,
 		IDC_BROWSE_VIDEO,
 		IDC_PREVIEW_VIDEO,
+		IDC_WEB_PATH,
+		IDC_BROWSE_WEB,
 		IDC_STARTUP,
 		IDC_MUTED,
 		IDC_PAUSE_FULLSCREEN,
 		IDC_PAUSE_BATTERY,
 		IDC_VIDEO_MODE,
+		IDC_WEB_MODE,
 		IDC_DISPLAY_MODE,
 		IDC_MONITOR_LIST,
 		IDC_MONITOR_VIDEO,
@@ -61,6 +64,7 @@ private:
 	bool ReadControls(AppSettings& settings);
 	void UpdateMonitorRows();
 	void BrowseVideoPath();
+	void BrowseWebPackage();
 	void ChooseMonitorVideo();
 	void PreviewVideo();
 	void SaveAndClose();
@@ -76,6 +80,7 @@ private:
 	HWND m_owner = nullptr;
 	HWND m_hwnd = nullptr;
 	HWND m_videoPath = nullptr;
+	HWND m_webPath = nullptr;
 	HWND m_displayMode = nullptr;
 	HWND m_monitorList = nullptr;
 	HWND m_memoryLabel = nullptr;

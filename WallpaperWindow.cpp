@@ -1,11 +1,14 @@
 #include "WallpaperWindow.h"
 #include "Log.h"
 #include "VideoEngine.h"
+#include "WebWallpaperEngine.h"
 
 #include <d2d1_1helper.h>
 
 #include <algorithm>
 #include <cmath>
+
+WallpaperWindow::WallpaperWindow() = default;
 
 WallpaperWindow::~WallpaperWindow()
 {
@@ -139,7 +142,6 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
         m_hwnd = nullptr;
         return false;
     }
-    LwLog(L"LayeredWindowAttributes set, alpha=255");
     if (!SetWindowPos(
         m_hwnd,
         HWND_BOTTOM,
@@ -148,10 +150,6 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
     {
         LwLog(L"WallpaperWindow: initial SetWindowPos HWND_BOTTOM failed error=%lu", GetLastError());
     }
-    else
-    {
-        LwLog(L"SetWindowPos HWND_BOTTOM");
-    }
 
     // ربط النافذة بطبقة سطح المكتب:
     // - WorkerW: نافذة خلفية تابعة لمضيف سطح المكتب.
@@ -159,7 +157,6 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
     SetLastError(0);
     HWND prevParent = SetParent(m_hwnd, m_workerW);
     const DWORD setParentErr = GetLastError();
-    LwLog(L"WallpaperWindow: SetParent prev=%p host=%p GetLastError=%lu", prevParent, m_workerW, setParentErr);
     if (prevParent == nullptr && setParentErr != 0)
     {
         LwLog(L"WallpaperWindow: SetParent failed for 0x%p error=%lu", m_workerW, setParentErr);
@@ -201,24 +198,6 @@ bool WallpaperWindow::CreateWallpaperWindow(HINSTANCE hInstance)
     {
         LwLog(L"WallpaperWindow: SetWindowPos failed error=%lu", GetLastError());
     }
-    LwLog(
-        L"WallpaperWindow: ShowWindow/SWP flags=0x%X insertAfter=%p local=(%ld,%ld) size=%dx%d visible=%d",
-        positionFlags,
-        insertAfter,
-        localRect.left, localRect.top,
-        m_width, m_height,
-        IsWindowVisible(m_hwnd) ? 1 : 0
-    );
-
-    LwLog(
-        L"WallpaperWindow: attached window 0x%p to parent 0x%p (raised=%d insertAfter=0x%p) %dx%d",
-        m_hwnd,
-        m_workerW,
-        m_parentIsProgman ? 1 : 0,
-        insertAfter,
-        m_width,
-        m_height
-    );
 
     return true;
 }
@@ -293,10 +272,48 @@ bool WallpaperWindow::UpdateLayout(
         }
     }
 
+    if (m_webEngine && !m_webEngine->UpdateLayout(m_monitorBounds))
+    {
+        LwLog(L"WallpaperWindow: WebView2 layout update failed");
+    }
+
     m_circleY = static_cast<float>(m_height) * 0.5f;
     m_circleX = (std::min)(m_circleX, static_cast<float>(m_width) - m_circleRadius);
     m_circleX = (std::max)(m_circleX, m_circleRadius);
 
+    return true;
+}
+
+bool WallpaperWindow::SetWebWallpaper(const WallpaperDefinition& wallpaper)
+{
+    if (wallpaper.type != WallpaperType::Web || !m_hwnd || !IsWindow(m_hwnd))
+    {
+        LwLog(L"WallpaperWindow: SetWebWallpaper requires an initialized window and Web source");
+        return false;
+    }
+
+    if (!m_composition.EnableDirectComposition())
+    {
+        LwLog(L"WallpaperWindow: could not enable DirectComposition for WebView2");
+        return false;
+    }
+
+    auto engine = std::make_unique<WebWallpaperEngine>();
+    if (!engine->Initialize(
+        m_composition.GetDirectCompositionDevice(),
+        m_composition.GetCompositionRootVisual(),
+        wallpaper,
+        m_monitorBounds))
+    {
+        LwLog(L"WallpaperWindow: WebView2 initialization could not be started");
+        return false;
+    }
+
+    if (m_webEngine)
+    {
+        m_webEngine->Shutdown();
+    }
+    m_webEngine = std::move(engine);
     return true;
 }
 
@@ -459,28 +476,12 @@ void WallpaperWindow::Render()
         return;
     }
 
-    static uint64_t renderLogCount = 0;
-    const bool shouldLog = renderLogCount < 20 || (renderLogCount % 300) == 0;
-    ++renderLogCount;
-
     const bool wantVideo = m_useVideoMode && m_videoEngine &&
         !m_videoEngine->GetVideoPath().empty() && !m_videoEngine->HasError() &&
         m_videoEngine->GetFrameId() != 0;
     if (wantVideo && m_lastFrameId != m_videoEngine->GetFrameId())
     {
         m_needsRender = true;
-    }
-    if (shouldLog)
-    {
-        LwLog(
-            L"Render: useVideoMode=%d wantVideo=%d needsRender=%d m_hwnd=%p comp=%d frameId=%llu",
-            m_useVideoMode ? 1 : 0,
-            wantVideo ? 1 : 0,
-            m_needsRender ? 1 : 0,
-            m_hwnd,
-            m_composition.IsReady() ? 1 : 0,
-            static_cast<unsigned long long>(m_videoEngine ? m_videoEngine->GetFrameId() : 0)
-        );
     }
     if (wantVideo && !m_needsRender)
     {
@@ -884,6 +885,12 @@ void WallpaperWindow::Shutdown()
         return;
     }
     m_cleanedUp = true;
+
+    if (m_webEngine)
+    {
+        m_webEngine->Shutdown();
+        m_webEngine.reset();
+    }
 
     m_statusTextFormat.Reset();
     m_composition.Shutdown();

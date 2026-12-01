@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <objbase.h>
 
 namespace
 {
@@ -76,8 +77,8 @@ int WINAPI wWinMain(
     // تفعيل الوعي بدقة الشاشة (DPI Awareness) للحصول على الأبعاد الفيزيائية الحقيقية للشاشة
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-    // تهيئة COM مطلوبة لـ Media Foundation و WIC و Direct2D
-    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    // WebView2 requires the UI thread to be STA; Media Foundation and WIC remain usable here.
+    HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(hr))
     {
         LwLog(L"CoInitializeEx failed hr=0x%08lX", static_cast<unsigned long>(hr));
@@ -86,7 +87,6 @@ int WINAPI wWinMain(
         CloseHandle(hMutex);
         return -1;
     }
-
     // رفع دقة مؤقت Sleep في ويندوز إلى 1 مللي ثانية
     timeBeginPeriod(1);
 
@@ -173,16 +173,6 @@ int WINAPI wWinMain(
         deltaTime = (std::min)(deltaTime, 0.1f);
 
         // تحديث منطق الحركة ورسم الإطار الجديد (يتخطى الرسم تلقائياً عند الإيقاف المؤقت)
-        if (frameCount < 10 || (frameCount % 300) == 0)
-        {
-            LwLog(
-                L"Tick: frame=%llu needsRender=%d IsRunning=%d targetFps=%.2f",
-                static_cast<unsigned long long>(frameCount),
-                manager.AnyWallpaperNeedsRender() ? 1 : 0,
-                manager.IsRunning() ? 1 : 0,
-                targetFps
-            );
-        }
         manager.Tick(deltaTime);
         ++frameCount;
 

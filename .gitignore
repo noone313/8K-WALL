@@ -361,3 +361,10 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Local backups and user-specific runtime data
+*.bak
+*.bak.*
+/settings.json
+/LICENSE.txt
+/assets/background.mp4

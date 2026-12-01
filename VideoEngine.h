@@ -1,5 +1,7 @@
 #pragma once
 
+#include "WallpaperSource.h"
+
 #include <windows.h>
 #include <mfapi.h>
 #include <mfmediaengine.h>
@@ -46,6 +48,7 @@ public:
     VideoEngine(const VideoEngine&) = delete;
     VideoEngine& operator=(const VideoEngine&) = delete;
 
+    bool Initialize(const WallpaperDefinition& wallpaper, bool muted, uint32_t outputWidth, uint32_t outputHeight);
     // تحميل ملف الفيديو وتجهيز محرك Media Foundation بأبعاد إطار الإخراج المطلوبة
     bool Initialize(const std::wstring& videoPath, bool muted, uint32_t outputWidth, uint32_t outputHeight);
     void Shutdown();

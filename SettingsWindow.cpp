@@ -5,6 +5,7 @@
 
 #include <commdlg.h>
 #include <psapi.h>
+#include <shlobj.h>
 
 #include <algorithm>
 
@@ -102,7 +103,7 @@ bool SettingsWindow::Show()
 		CW_USEDEFAULT,
 		CW_USEDEFAULT,
 		700,
-		650,
+		750,
 		nullptr,
 		nullptr,
 		m_instance,
@@ -128,16 +129,22 @@ bool SettingsWindow::CreateControls()
 	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 498, 39, 78, 25, IDC_BROWSE_VIDEO);
 	AddControl(m_hwnd, L"BUTTON", L"Preview", BS_PUSHBUTTON, 582, 39, 78, 25, IDC_PREVIEW_VIDEO);
 
-	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 100, 660, 142, 0);
-	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX, 28, 124, 245, 24, IDC_STARTUP);
-	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 124, 220, 24, IDC_MUTED);
-	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 157, 275, 24, IDC_PAUSE_FULLSCREEN);
-	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 157, 270, 24, IDC_PAUSE_BATTERY);
-	AddControl(m_hwnd, L"BUTTON", L"تشغيل الفيديو", BS_AUTOCHECKBOX, 28, 190, 245, 24, IDC_VIDEO_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"Web Wallpaper", BS_GROUPBOX, 12, 100, 660, 75, 0);
+	AddControl(m_hwnd, L"STATIC", L"Package folder:", 0, 26, 127, 86, 22, 104);
+	m_webPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 122, 460, 25, IDC_WEB_PATH);
+	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 582, 122, 78, 25, IDC_BROWSE_WEB);
 
-	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 250, 660, 270, 0);
-	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 274, 100, 22, 102);
-	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 270, 160, 100, IDC_DISPLAY_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 185, 660, 142, 0);
+	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX, 28, 209, 245, 24, IDC_STARTUP);
+	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 209, 220, 24, IDC_MUTED);
+	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 242, 275, 24, IDC_PAUSE_FULLSCREEN);
+	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 242, 270, 24, IDC_PAUSE_BATTERY);
+	AddControl(m_hwnd, L"BUTTON", L"تشغيل الفيديو", BS_AUTOCHECKBOX, 28, 275, 245, 24, IDC_VIDEO_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"تشغيل خلفية الويب", BS_AUTOCHECKBOX, 322, 275, 270, 24, IDC_WEB_MODE);
+
+	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 337, 660, 270, 0);
+	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 361, 100, 22, 102);
+	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 357, 160, 100, IDC_DISPLAY_MODE);
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Span"));
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Clone"));
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"PerMonitor"));
@@ -148,7 +155,7 @@ bool SettingsWindow::CreateControls()
 		L"",
 		LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER,
 		28,
-		306,
+		393,
 		628,
 		150,
 		IDC_MONITOR_LIST
@@ -167,20 +174,20 @@ bool SettingsWindow::CreateControls()
 	column.cx = 230;
 	ListView_InsertColumn(m_monitorList, 2, &column);
 
-	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON, 28, 465, 260, 28, IDC_MONITOR_VIDEO);
-	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", 0, 310, 470, 200, 22, IDC_MEMORY);
+	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON, 28, 552, 260, 28, IDC_MONITOR_VIDEO);
+	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", 0, 310, 557, 200, 22, IDC_MEMORY);
     wchar_t versionText[64] = {};
     if (LoadStringW(m_instance, IDS_APP_VERSION, versionText, static_cast<int>(_countof(versionText))) == 0)
     {
         wcscpy_s(versionText, L"Version 1.0");
     }
-	AddControl(m_hwnd, L"STATIC", versionText, 0, 530, 470, 135, 22, 103);
+	AddControl(m_hwnd, L"STATIC", versionText, 0, 530, 557, 135, 22, 103);
 
-	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON, 28, 535, 200, 30, IDC_TOGGLE_PAUSE);
-	AddControl(m_hwnd, L"BUTTON", L"Reset", BS_PUSHBUTTON, 325, 575, 90, 30, IDC_RESET);
-	AddControl(m_hwnd, L"BUTTON", L"Save", BS_DEFPUSHBUTTON, 465, 575, 90, 30, IDC_SAVE);
-	AddControl(m_hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 565, 575, 90, 30, IDC_CANCEL);
-	if (!m_videoPath || !m_displayMode || !m_monitorList || !m_memoryLabel || !m_pauseButton)
+	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON, 28, 625, 200, 30, IDC_TOGGLE_PAUSE);
+	AddControl(m_hwnd, L"BUTTON", L"Reset", BS_PUSHBUTTON, 325, 665, 90, 30, IDC_RESET);
+	AddControl(m_hwnd, L"BUTTON", L"Save", BS_DEFPUSHBUTTON, 465, 665, 90, 30, IDC_SAVE);
+	AddControl(m_hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 565, 665, 90, 30, IDC_CANCEL);
+	if (!m_videoPath || !m_webPath || !m_displayMode || !m_monitorList || !m_memoryLabel || !m_pauseButton)
 	{
 		return false;
 	}
@@ -209,10 +216,12 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 {
 	m_pendingSettings = settings;
 	SetWindowTextW(m_videoPath, settings.videoPath.c_str());
+	SetWindowTextW(m_webPath, settings.webPackagePath.c_str());
 	CheckDlgButton(m_hwnd, IDC_MUTED, settings.muted ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_PAUSE_FULLSCREEN, settings.pauseOnFullscreen ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_PAUSE_BATTERY, settings.pauseOnBattery ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, settings.useVideoMode ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, settings.useVideoMode && !settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
 
 	int selection = 1;
 	if (settings.displayMode == DisplayMode::Span)
@@ -229,7 +238,8 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 bool SettingsWindow::ReadControls(AppSettings& settings)
 {
 	const HWND videoPathControl = GetDlgItem(m_hwnd, IDC_VIDEO_PATH);
-	if (!videoPathControl)
+	const HWND webPathControl = GetDlgItem(m_hwnd, IDC_WEB_PATH);
+	if (!videoPathControl || !webPathControl)
 	{
 		return false;
 	}
@@ -239,10 +249,17 @@ bool SettingsWindow::ReadControls(AppSettings& settings)
 	GetWindowTextW(videoPathControl, videoPath.data(), videoPathLength + 1);
 	videoPath.resize(static_cast<size_t>(videoPathLength));
 	settings.videoPath = std::move(videoPath);
+	const int webPathLength = GetWindowTextLengthW(webPathControl);
+	std::wstring webPath(static_cast<size_t>(webPathLength) + 1, L'\0');
+	GetWindowTextW(webPathControl, webPath.data(), webPathLength + 1);
+	webPath.resize(static_cast<size_t>(webPathLength));
+	settings.webPackagePath = std::move(webPath);
 	settings.muted = IsDlgButtonChecked(m_hwnd, IDC_MUTED) == BST_CHECKED;
 	settings.pauseOnFullscreen = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_FULLSCREEN) == BST_CHECKED;
 	settings.pauseOnBattery = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_BATTERY) == BST_CHECKED;
-	settings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+	settings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
+	settings.useVideoMode = !settings.useWebMode &&
+		IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
 
 	const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
 	settings.displayMode = selection == 0 ? DisplayMode::Span :
@@ -334,8 +351,41 @@ void SettingsWindow::BrowseVideoPath()
 			SetWindowTextW(m_videoPath, fileBuffer);
 		}
 		m_pendingSettings.useVideoMode = true;
+		m_pendingSettings.useWebMode = false;
 		CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
+		CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
 	}
+}
+
+void SettingsWindow::BrowseWebPackage()
+{
+	wchar_t displayName[MAX_PATH] = {};
+	BROWSEINFOW dialog = {};
+	dialog.hwndOwner = m_hwnd;
+	dialog.pszDisplayName = displayName;
+	dialog.lpszTitle = L"Select a local folder containing index.html";
+	dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+
+	PIDLIST_ABSOLUTE selectedFolder = SHBrowseForFolderW(&dialog);
+	if (!selectedFolder)
+	{
+		return;
+	}
+
+	wchar_t path[MAX_PATH] = {};
+	const bool resolved = SHGetPathFromIDListW(selectedFolder, path) != FALSE;
+	CoTaskMemFree(selectedFolder);
+	if (!resolved)
+	{
+		ShowError(L"Could not read the selected Web package folder.");
+		return;
+	}
+
+	SetWindowTextW(m_webPath, path);
+	m_pendingSettings.useWebMode = true;
+	m_pendingSettings.useVideoMode = false;
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_CHECKED);
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
 }
 
 void SettingsWindow::ChooseMonitorVideo()
@@ -367,7 +417,9 @@ void SettingsWindow::ChooseMonitorVideo()
 	}
 	m_monitorPaths[static_cast<size_t>(selected)] = fileBuffer;
 	m_pendingSettings.useVideoMode = true;
+	m_pendingSettings.useWebMode = false;
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
 	UpdateMonitorRows();
 	ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
@@ -381,7 +433,9 @@ void SettingsWindow::PreviewVideo()
 		return;
 	}
 	preview.useVideoMode = true;
+	preview.useWebMode = false;
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
 	SetWindowTextW(m_videoPath, preview.videoPath.c_str());
 
 	std::wstring error;
@@ -525,11 +579,39 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 				}
 			}
 			return 0;
+		case IDC_WEB_PATH:
+			if (HIWORD(wParam) == EN_CHANGE)
+			{
+				const HWND webPathControl = reinterpret_cast<HWND>(lParam);
+				if (webPathControl)
+				{
+					const int length = GetWindowTextLengthW(webPathControl);
+					std::wstring path(static_cast<size_t>(length) + 1, L'\0');
+					GetWindowTextW(webPathControl, path.data(), length + 1);
+					path.resize(static_cast<size_t>(length));
+					m_pendingSettings.webPackagePath = std::move(path);
+				}
+			}
+			return 0;
 		case IDC_BROWSE_VIDEO: BrowseVideoPath(); return 0;
+		case IDC_BROWSE_WEB: BrowseWebPackage(); return 0;
 		case IDC_PREVIEW_VIDEO: PreviewVideo(); return 0;
 		case IDC_MONITOR_VIDEO: ChooseMonitorVideo(); return 0;
 		case IDC_VIDEO_MODE:
 			m_pendingSettings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+			if (m_pendingSettings.useVideoMode)
+			{
+				m_pendingSettings.useWebMode = false;
+				CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
+			}
+			return 0;
+		case IDC_WEB_MODE:
+			m_pendingSettings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
+			if (m_pendingSettings.useWebMode)
+			{
+				m_pendingSettings.useVideoMode = false;
+				CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
+			}
 			return 0;
 		case IDC_DISPLAY_MODE:
 			if (HIWORD(wParam) == CBN_SELCHANGE && SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0) == 2)

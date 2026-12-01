@@ -53,10 +53,16 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <ExcludeRestorePackageImports>true</ExcludeRestorePackageImports>
+  </PropertyGroup>
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">
   </ImportGroup>
+  <PropertyGroup>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+  </PropertyGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
@@ -147,6 +153,10 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="WebWallpaperEngine.cpp" />
     <ClCompile Include="CompositionRenderer.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="MonitorManager.cpp" />
@@ -159,6 +169,7 @@
     <ClCompile Include="WallpaperWindow.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="WebWallpaperEngine.h" />
     <ClInclude Include="CompositionRenderer.h" />
     <ClInclude Include="Log.h" />
     <ClInclude Include="MonitorManager.h" />
@@ -169,12 +180,17 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="TrayMenu.h" />
     <ClInclude Include="VideoEngine.h" />
+    <ClInclude Include="WallpaperSource.h" />
     <ClInclude Include="WallpaperWindow.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="SettingsWindow.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <PropertyGroup>
+    <WebView2ProjectKind>native</WebView2ProjectKind>
+  </PropertyGroup>
+  <Import Project="$(PkgMicrosoft_Web_WebView2)\build\native\Microsoft.Web.WebView2.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
 </Project>

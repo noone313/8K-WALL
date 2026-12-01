@@ -15,9 +15,11 @@ enum class DisplayMode
 struct AppSettings
 {
     std::wstring videoPath;                  // مسار ملف الفيديو (MP4 / WMV)
+    std::wstring webPackagePath;             // Local Web package directory containing index.html.
     std::vector<std::wstring> perMonitorVideos; // مسارات اختيارية لكل شاشة في وضع PerMonitor
     DisplayMode displayMode = DisplayMode::Clone;
     bool useVideoMode = false;               // التبديل بين نمط الدائرة (false) ونمط الفيديو (true)
+    bool useWebMode = false;
     bool pauseOnFullscreen = true;           // إيقاف الرسم تلقائياً عند وجود تطبيق بملء الشاشة
     bool pauseOnBattery = false;             // إيقاف الرسم عند التشغيل على البطارية
     bool muted = true;                       // كتم صوت الفيديو (افتراضي)

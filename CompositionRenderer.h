@@ -32,9 +32,12 @@ public:
 
     // إنشاء جهاز D3D11 + swap chain + هدف DirectComposition + جهاز Direct2D
     bool Initialize(HWND hwnd, int width, int height);
+    bool EnableDirectComposition();
     void Shutdown();
 
     bool IsReady() const { return m_swapChain != nullptr && m_d2dContext != nullptr; }
+    IDCompositionDevice* GetDirectCompositionDevice() const { return m_dcompDevice.Get(); }
+    IDCompositionVisual* GetCompositionRootVisual() const { return m_dcompVisual.Get(); }
 
     // إعادة إنشاء المخزن المؤقت بعد تغيّر حجم/دقة الشاشة
     bool Resize(int width, int height);

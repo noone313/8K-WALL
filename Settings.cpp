@@ -112,6 +112,11 @@ bool SettingsManager::Load(AppSettings& outSettings) const
             outSettings.videoPath = Utf8ToWide(data["videoPath"].get<std::string>());
         }
 
+        if (data.contains("webPackagePath") && data["webPackagePath"].is_string())
+        {
+            outSettings.webPackagePath = Utf8ToWide(data["webPackagePath"].get<std::string>());
+        }
+
         if (data.contains("perMonitorVideos") && data["perMonitorVideos"].is_array())
         {
             for (const auto& item : data["perMonitorVideos"])
@@ -136,6 +141,15 @@ bool SettingsManager::Load(AppSettings& outSettings) const
         {
             // تفعيل نمط الفيديو تلقائياً إذا زوّد المستخدم مسار فيديو في JSON ولم يحدد useVideoMode
             outSettings.useVideoMode = !outSettings.videoPath.empty();
+        }
+
+        if (data.contains("useWebMode") && data["useWebMode"].is_boolean())
+        {
+            outSettings.useWebMode = data["useWebMode"].get<bool>();
+        }
+        if (outSettings.useWebMode)
+        {
+            outSettings.useVideoMode = false;
         }
 
         if (data.contains("pauseOnFullscreen") && data["pauseOnFullscreen"].is_boolean())
@@ -167,8 +181,10 @@ bool SettingsManager::Save(const AppSettings& settings) const
 {
     json data;
     data["videoPath"] = WideToUtf8(settings.videoPath);
+    data["webPackagePath"] = WideToUtf8(settings.webPackagePath);
     data["displayMode"] = DisplayModeToString(settings.displayMode);
     data["useVideoMode"] = settings.useVideoMode;
+    data["useWebMode"] = settings.useWebMode;
     data["pauseOnFullscreen"] = settings.pauseOnFullscreen;
     data["pauseOnBattery"] = settings.pauseOnBattery;
     data["muted"] = settings.muted;

@@ -2,6 +2,7 @@
 
 #include "CompositionRenderer.h"
 #include "Settings.h"
+#include "WallpaperSource.h"
 
 #include <windows.h>
 #include <objidl.h>
@@ -13,6 +14,7 @@
 #include <memory>
 
 class VideoEngine;
+class WebWallpaperEngine;
 
 // فئة إدارة نافذة خلفية واحدة على شاشة محددة (قابلة للتعدد مع MonitorManager)
 // تدعم نمطين للرسم:
@@ -24,7 +26,7 @@ class VideoEngine;
 class WallpaperWindow
 {
 public:
-    WallpaperWindow() = default;
+    WallpaperWindow();
     ~WallpaperWindow();
 
     WallpaperWindow(const WallpaperWindow&) = delete;
@@ -45,6 +47,8 @@ public:
         bool useVideoMode,
         std::shared_ptr<VideoEngine> videoEngine
     );
+
+    bool SetWebWallpaper(const WallpaperDefinition& wallpaper);
 
     // تحديث الأبعاد والحدود عند تغيير الشاشات (WM_DISPLAYCHANGE)
     void SetVideoMode(bool useVideoMode) { m_useVideoMode = useVideoMode; m_needsRender = true; }
@@ -127,6 +131,7 @@ private:
     uint64_t m_lastFrameId = 0;
 
     std::shared_ptr<VideoEngine> m_videoEngine;
+    std::unique_ptr<WebWallpaperEngine> m_webEngine;
 
     // متغيرات حركة الدائرة التجريبية (النمط الافتراضي / الاحتياطي)
     float m_circleX = 120.0f;

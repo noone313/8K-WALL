@@ -70,8 +70,33 @@ bool VideoEngine::Initialize(
     uint32_t outputWidth,
     uint32_t outputHeight)
 {
+    return Initialize(
+        WallpaperDefinition{ WallpaperType::Video, videoPath },
+        muted,
+        outputWidth,
+        outputHeight
+    );
+}
+
+bool VideoEngine::Initialize(
+    const WallpaperDefinition& wallpaper,
+    bool muted,
+    uint32_t outputWidth,
+    uint32_t outputHeight)
+{
     Shutdown();
 
+    if (wallpaper.type != WallpaperType::Video)
+    {
+        LwLog(
+            L"VideoEngine: unsupported wallpaper type=%u",
+            static_cast<unsigned>(wallpaper.type)
+        );
+        m_hasError = true;
+        return false;
+    }
+
+    const std::wstring& videoPath = wallpaper.location;
     if (videoPath.empty() || GetFileAttributesW(videoPath.c_str()) == INVALID_FILE_ATTRIBUTES ||
         outputWidth == 0 || outputHeight == 0)
     {

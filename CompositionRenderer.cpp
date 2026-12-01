@@ -48,6 +48,29 @@ bool CompositionRenderer::Initialize(HWND hwnd, int width, int height)
     return true;
 }
 
+bool CompositionRenderer::EnableDirectComposition()
+{
+    if (m_dcompDevice && m_dcompTarget && m_dcompVisual)
+    {
+        return true;
+    }
+    if (!m_hwnd || !m_swapChain)
+    {
+        LwLog(L"CompositionRenderer: cannot enable DirectComposition without an initialized swap chain");
+        return false;
+    }
+    if (CreateCompositionTarget(m_hwnd))
+    {
+        LwLog(L"CompositionRenderer: DirectComposition enabled for WebView overlay");
+        return true;
+    }
+
+    m_dcompVisual.Reset();
+    m_dcompTarget.Reset();
+    m_dcompDevice.Reset();
+    return false;
+}
+
 bool CompositionRenderer::CreateDeviceAndSwapChain(HWND hwnd, int width, int height)
 {
     UINT deviceFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -244,8 +267,6 @@ ID2D1DeviceContext* CompositionRenderer::BeginFrame()
 {
     if (!IsReady() || m_inFrame)
     {
-        static uint64_t s = 0;
-        if (s < 20) { ++s; LwLog(L"BeginFrame: skipped ready=%d inFrame=%d", IsReady() ? 1 : 0, m_inFrame ? 1 : 0); }
         return nullptr;
     }
 
@@ -257,9 +278,6 @@ ID2D1DeviceContext* CompositionRenderer::BeginFrame()
 
     m_d2dContext->BeginDraw();
     m_inFrame = true;
-    static uint64_t ok = 0;
-    if (ok < 20 || (ok % 300) == 0) { LwLog(L"BeginFrame: ok=%llu", static_cast<unsigned long long>(ok)); }
-    ++ok;
     return m_d2dContext.Get();
 }
 
@@ -316,8 +334,6 @@ bool CompositionRenderer::EndFrame()
     HRESULT commitResult = S_OK;
     if (presentResult == DXGI_ERROR_WAS_STILL_DRAWING)
     {
-        static uint64_t s = 0; if (s < 20 || (s % 300) == 0) LwLog(L"EndFrame: draw=0x%08lX present=STILL_DRAWING", static_cast<unsigned long>(drawResult));
-        ++s;
         return SUCCEEDED(drawResult);
     }
     if (FAILED(presentResult))
@@ -334,24 +350,6 @@ bool CompositionRenderer::EndFrame()
         }
     }
 
-    static uint64_t e = 0;
-    if (e < 20 || (e % 300) == 0)
-    {
-        if (m_dcompDevice)
-        {
-            LwLog(L"EndFrame: draw=0x%08lX present=0x%08lX commit=0x%08lX",
-                static_cast<unsigned long>(drawResult),
-                static_cast<unsigned long>(presentResult),
-                static_cast<unsigned long>(commitResult));
-        }
-        else
-        {
-            LwLog(L"EndFrame: draw=0x%08lX present=0x%08lX DirectComposition=disabled",
-                static_cast<unsigned long>(drawResult),
-                static_cast<unsigned long>(presentResult));
-        }
-    }
-    ++e;
     return SUCCEEDED(drawResult) && SUCCEEDED(presentResult);
 }
 
