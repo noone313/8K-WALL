@@ -117,6 +117,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw 'The application signature did not verify.'
           }
+          $executableSignature = Get-AuthenticodeSignature -FilePath $executable
+          if ($executableSignature.Status.ToString() -ne 'Valid' -or
+              -not $executableSignature.SignerCertificate) {
+            throw "Authenticode verification failed for the application (status: $($executableSignature.Status))."
+          }
 
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) {
@@ -135,6 +140,11 @@ jobs:
           & $signtool verify /pa /all /v $installer
           if ($LASTEXITCODE -ne 0) {
             throw 'The installer signature did not verify.'
+          }
+          $installerSignature = Get-AuthenticodeSignature -FilePath $installer
+          if ($installerSignature.Status.ToString() -ne 'Valid' -or
+              -not $installerSignature.SignerCertificate) {
+            throw "Authenticode verification failed for the installer (status: $($installerSignature.Status))."
           }
 
           $notes = @(
