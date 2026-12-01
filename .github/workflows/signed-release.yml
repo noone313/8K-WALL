@@ -153,6 +153,7 @@ jobs:
               $verificationText -match 'Timestamp Verified by:'
 
             if ($expectedTestChainFailure) {
+              $global:LASTEXITCODE = 0
               Write-Warning "The test signature and timestamp are present; Windows reports the self-signed chain as untrusted: $Path"
             }
             elseif ($verifyExitCode -ne 0 -or $signature.Status.ToString() -ne 'Valid') {
