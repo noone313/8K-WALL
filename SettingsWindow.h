@@ -56,12 +56,35 @@ private:
 		IDC_MEMORY,
 		IDC_RESET,
 		IDC_SAVE,
-		IDC_CANCEL
+		IDC_CANCEL,
+		IDC_MODE_BALL,
+		IDC_NAV_WALLPAPER,
+		IDC_NAV_DISPLAY,
+		IDC_NAV_PERFORMANCE,
+		IDC_NAV_GENERAL,
+		IDC_PAGE_TITLE,
+		IDC_PAGE_DESCRIPTION,
+		IDC_EMPTY_GUIDANCE,
+		IDC_DISPLAY_DESCRIPTION,
+		IDC_STATUS,
+		IDC_PROJECT_LINK,
+		IDC_APPLY
+	};
+
+	enum class Page
+	{
+		Wallpaper,
+		Display,
+		Performance,
+		General
 	};
 
 	bool CreateControls();
 	void PopulateControls(const AppSettings& settings);
 	bool ReadControls(AppSettings& settings);
+	void ShowPage(Page page);
+	void UpdateWallpaperFields();
+	void UpdateDisplayDescription();
 	void UpdateMonitorRows();
 	void BrowseVideoPath();
 	void BrowseWebPackage();
@@ -88,6 +111,7 @@ private:
 	HWND m_monitorList = nullptr;
 	HWND m_memoryLabel = nullptr;
 	HWND m_pauseButton = nullptr;
+	HWND m_statusLabel = nullptr;
 	HFONT m_font = nullptr;
 	UINT m_dpi = 96;
 
@@ -99,4 +123,5 @@ private:
 	TogglePauseCallback m_togglePause;
 	bool m_initialStartupEnabled = false;
 	bool m_previewed = false;
+	Page m_activePage = Page::Wallpaper;
 };

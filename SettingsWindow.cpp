@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <dwmapi.h>
 #include <psapi.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <algorithm>
@@ -177,11 +178,11 @@ bool SettingsWindow::Show()
 		WS_EX_DLGMODALFRAME,
 		WINDOW_CLASS,
 		windowTitle,
-		WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
+		WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
 		CW_USEDEFAULT,
 		CW_USEDEFAULT,
+		ScaleForDpi(940, GetDpiForSystem()),
 		ScaleForDpi(700, GetDpiForSystem()),
-		ScaleForDpi(750, GetDpiForSystem()),
 		nullptr,
 		nullptr,
 		m_instance,
@@ -200,41 +201,75 @@ bool SettingsWindow::Show()
 
 bool SettingsWindow::CreateControls()
 {
-	AddControl(m_hwnd, L"BUTTON", L"Video", BS_GROUPBOX, 12, 10, 660, 82, 100);
-	AddControl(m_hwnd, L"STATIC", L"Video file:", 0, 26, 42, 86, 22, 101);
-	m_videoPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 39, 374, 25, IDC_VIDEO_PATH);
-	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 498, 39, 78, 25, IDC_BROWSE_VIDEO);
-	AddControl(m_hwnd, L"BUTTON", L"Preview", BS_PUSHBUTTON, 582, 39, 78, 25, IDC_PREVIEW_VIDEO);
+	AddControl(m_hwnd, L"STATIC", L"LiveWallpaperMVP", SS_LEFT, 24, 24, 170, 28, 108);
+	AddControl(m_hwnd, L"BUTTON", L"Wallpaper", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_GROUP | WS_TABSTOP, 16, 84, 184, 48, IDC_NAV_WALLPAPER);
+	AddControl(m_hwnd, L"BUTTON", L"Display", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 140, 184, 48, IDC_NAV_DISPLAY);
+	AddControl(m_hwnd, L"BUTTON", L"Performance", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 196, 184, 48, IDC_NAV_PERFORMANCE);
+	AddControl(m_hwnd, L"BUTTON", L"General", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 252, 184, 48, IDC_NAV_GENERAL);
 
-	AddControl(m_hwnd, L"BUTTON", L"Web Wallpaper", BS_GROUPBOX, 12, 100, 660, 75, 105);
-	AddControl(m_hwnd, L"STATIC", L"Package folder:", 0, 26, 127, 86, 22, 104);
-	m_webPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 122, 460, 25, IDC_WEB_PATH);
-	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 582, 122, 78, 25, IDC_BROWSE_WEB);
+	AddControl(m_hwnd, L"STATIC", L"Wallpaper", SS_LEFT, 224, 28, 500, 32, IDC_PAGE_TITLE);
+	AddControl(m_hwnd, L"STATIC", L"Choose how your desktop looks.", SS_LEFT, 224, 64, 520, 24, IDC_PAGE_DESCRIPTION);
 
-	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 185, 660, 142, 106);
-	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX, 28, 209, 245, 24, IDC_STARTUP);
-	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 209, 220, 24, IDC_MUTED);
-	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 242, 275, 24, IDC_PAUSE_FULLSCREEN);
-	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 242, 270, 24, IDC_PAUSE_BATTERY);
-	AddControl(m_hwnd, L"BUTTON", L"Enable video playback", BS_AUTOCHECKBOX, 28, 275, 245, 24, IDC_VIDEO_MODE);
-	AddControl(m_hwnd, L"BUTTON", L"Enable Web wallpaper", BS_AUTOCHECKBOX, 322, 275, 270, 24, IDC_WEB_MODE);
+	AddControl(
+		m_hwnd,
+		L"BUTTON",
+		L"Animated Ball\nLightweight built-in wallpaper",
+		BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_GROUP | WS_TABSTOP,
+		224,
+		112,
+		160,
+		72,
+		IDC_MODE_BALL
+	);
+	AddControl(
+		m_hwnd,
+		L"BUTTON",
+		L"Video\nPlay a local video",
+		BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP,
+		396,
+		112,
+		160,
+		72,
+		IDC_VIDEO_MODE
+	);
+	AddControl(
+		m_hwnd,
+		L"BUTTON",
+		L"Web page\nRender a local HTML package",
+		BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP,
+		568,
+		112,
+		160,
+		72,
+		IDC_WEB_MODE
+	);
+	AddControl(m_hwnd, L"STATIC", L"Choose a video or a web page to get started.", SS_LEFT, 224, 208, 520, 26, IDC_EMPTY_GUIDANCE);
 
-	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 337, 660, 270, 107);
-	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 361, 100, 22, 102);
-	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 357, 160, 100, IDC_DISPLAY_MODE);
+	AddControl(m_hwnd, L"STATIC", L"Video file:", SS_LEFT, 224, 212, 100, 24, 101);
+	m_videoPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 224, 240, 430, 30, IDC_VIDEO_PATH);
+	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_VIDEO);
+	AddControl(m_hwnd, L"BUTTON", L"Preview", BS_PUSHBUTTON | WS_TABSTOP, 664, 280, 92, 30, IDC_PREVIEW_VIDEO);
+
+	AddControl(m_hwnd, L"STATIC", L"Web package folder:", SS_LEFT, 224, 212, 180, 24, 104);
+	m_webPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 224, 240, 430, 30, IDC_WEB_PATH);
+	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_WEB);
+
+	AddControl(m_hwnd, L"STATIC", L"Display mode:", SS_LEFT, 224, 112, 120, 26, 102);
+	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 224, 144, 200, 150, IDC_DISPLAY_MODE);
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Span"));
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Clone"));
-	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"PerMonitor"));
+	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Per monitor"));
+	AddControl(m_hwnd, L"STATIC", L"", SS_LEFT, 440, 144, 316, 44, IDC_DISPLAY_DESCRIPTION);
 
 	m_monitorList = AddControl(
 		m_hwnd,
 		WC_LISTVIEWW,
 		L"",
-		LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER,
-		28,
-		393,
-		628,
-		150,
+		LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP,
+		224,
+		208,
+		532,
+		260,
 		IDC_MONITOR_LIST
 	);
 	ListView_SetExtendedListViewStyle(m_monitorList, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
@@ -242,29 +277,41 @@ bool SettingsWindow::CreateControls()
 	LVCOLUMNW column = {};
 	column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
 	column.pszText = const_cast<LPWSTR>(L"Display");
-	column.cx = ScaleForDpi(270, m_dpi);
+	column.cx = ScaleForDpi(180, m_dpi);
 	ListView_InsertColumn(m_monitorList, 0, &column);
 	column.pszText = const_cast<LPWSTR>(L"Resolution");
 	column.cx = ScaleForDpi(120, m_dpi);
 	ListView_InsertColumn(m_monitorList, 1, &column);
 	column.pszText = const_cast<LPWSTR>(L"Video file");
-	column.cx = ScaleForDpi(230, m_dpi);
+	column.cx = ScaleForDpi(232, m_dpi);
 	ListView_InsertColumn(m_monitorList, 2, &column);
 
-	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON, 28, 552, 260, 28, IDC_MONITOR_VIDEO);
-	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", 0, 310, 557, 200, 22, IDC_MEMORY);
-    wchar_t versionText[64] = {};
-    if (LoadStringW(m_instance, IDS_APP_VERSION, versionText, static_cast<int>(_countof(versionText))) == 0)
-    {
-        wcscpy_s(versionText, L"Version 1.0");
-    }
-	AddControl(m_hwnd, L"STATIC", versionText, 0, 530, 557, 135, 22, 103);
+	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON | WS_TABSTOP, 224, 484, 300, 32, IDC_MONITOR_VIDEO);
 
-	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON, 28, 625, 200, 30, IDC_TOGGLE_PAUSE);
-	AddControl(m_hwnd, L"BUTTON", L"Reset", BS_PUSHBUTTON, 325, 665, 90, 30, IDC_RESET);
-	AddControl(m_hwnd, L"BUTTON", L"Save", BS_DEFPUSHBUTTON, 465, 665, 90, 30, IDC_SAVE);
-	AddControl(m_hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON, 565, 665, 90, 30, IDC_CANCEL);
-	if (!m_videoPath || !m_webPath || !m_displayMode || !m_monitorList || !m_memoryLabel || !m_pauseButton)
+	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 112, 360, 32, IDC_PAUSE_FULLSCREEN);
+	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 156, 360, 32, IDC_PAUSE_BATTERY);
+	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 200, 360, 32, IDC_MUTED);
+	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON | WS_TABSTOP, 224, 260, 180, 32, IDC_TOGGLE_PAUSE);
+
+	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 112, 360, 32, IDC_STARTUP);
+	AddControl(m_hwnd, L"STATIC", L"About LiveWallpaperMVP", SS_LEFT, 224, 176, 360, 28, 109);
+	wchar_t versionText[64] = {};
+	if (LoadStringW(m_instance, IDS_APP_VERSION, versionText, static_cast<int>(_countof(versionText))) == 0)
+	{
+		wcscpy_s(versionText, L"Version 1.0");
+	}
+	AddControl(m_hwnd, L"STATIC", versionText, SS_LEFT, 224, 212, 180, 24, 103);
+	AddControl(m_hwnd, L"BUTTON", L"Open project on GitHub", BS_PUSHBUTTON | WS_TABSTOP, 224, 252, 220, 32, IDC_PROJECT_LINK);
+	AddControl(m_hwnd, L"BUTTON", L"Reset to defaults...", BS_PUSHBUTTON | WS_TABSTOP, 224, 312, 220, 32, IDC_RESET);
+
+	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", SS_LEFT, 224, 0, 180, 24, IDC_MEMORY);
+	m_statusLabel = AddControl(m_hwnd, L"STATIC", L"Ready", SS_LEFT, 224, 0, 360, 24, IDC_STATUS);
+	AddControl(m_hwnd, L"BUTTON", L"Apply", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_APPLY);
+	AddControl(m_hwnd, L"BUTTON", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_SAVE);
+	AddControl(m_hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_CANCEL);
+
+	if (!m_videoPath || !m_webPath || !m_displayMode || !m_monitorList || !m_memoryLabel ||
+		!m_pauseButton || !m_statusLabel)
 	{
 		return false;
 	}
@@ -278,6 +325,7 @@ bool SettingsWindow::CreateControls()
 	UpdatePauseButton();
 	UpdateMemoryLabel();
 	LayoutControls();
+	ShowPage(Page::Wallpaper);
 	SetTimer(m_hwnd, MEMORY_TIMER_ID, 1000, nullptr);
 	return true;
 }
@@ -329,6 +377,16 @@ void SettingsWindow::RefreshFont()
 
 void SettingsWindow::LayoutControls()
 {
+	RECT client = {};
+	GetClientRect(m_hwnd, &client);
+	const int logicalWidth = MulDiv(client.right, 96, static_cast<int>(m_dpi));
+	const int logicalHeight = MulDiv(client.bottom, 96, static_cast<int>(m_dpi));
+	const int contentX = 224;
+	const int contentWidth = (std::max)(360, logicalWidth - contentX - 24);
+	const int footerY = (std::max)(560, logicalHeight - 60);
+	const int cardGap = 12;
+	const int cardWidth = (contentWidth - cardGap * 2) / 3;
+
 	const auto move = [this](int id, int x, int y, int width, int height)
 	{
 		HWND control = GetDlgItem(m_hwnd, id);
@@ -346,40 +404,160 @@ void SettingsWindow::LayoutControls()
 		}
 	};
 
-	move(100, 12, 10, 660, 82);
-	move(101, 26, 42, 86, 22);
-	move(IDC_VIDEO_PATH, 116, 39, 374, 25);
-	move(IDC_BROWSE_VIDEO, 498, 39, 78, 25);
-	move(IDC_PREVIEW_VIDEO, 582, 39, 78, 25);
-	move(105, 12, 100, 660, 75);
-	move(104, 26, 127, 86, 22);
-	move(IDC_WEB_PATH, 116, 122, 460, 25);
-	move(IDC_BROWSE_WEB, 582, 122, 78, 25);
-	move(106, 12, 185, 660, 142);
-	move(IDC_STARTUP, 28, 209, 245, 24);
-	move(IDC_MUTED, 322, 209, 220, 24);
-	move(IDC_PAUSE_FULLSCREEN, 28, 242, 275, 24);
-	move(IDC_PAUSE_BATTERY, 322, 242, 270, 24);
-	move(IDC_VIDEO_MODE, 28, 275, 245, 24);
-	move(IDC_WEB_MODE, 322, 275, 270, 24);
-	move(107, 12, 337, 660, 270);
-	move(102, 28, 361, 100, 22);
-	move(IDC_DISPLAY_MODE, 130, 357, 160, 100);
-	move(IDC_MONITOR_LIST, 28, 393, 628, 150);
-	move(IDC_MONITOR_VIDEO, 28, 552, 260, 28);
-	move(IDC_MEMORY, 310, 557, 200, 22);
-	move(103, 530, 557, 135, 22);
-	move(IDC_TOGGLE_PAUSE, 28, 625, 200, 30);
-	move(IDC_RESET, 325, 665, 90, 30);
-	move(IDC_SAVE, 465, 665, 90, 30);
-	move(IDC_CANCEL, 565, 665, 90, 30);
+	move(108, 24, 24, 170, 32);
+	move(IDC_NAV_WALLPAPER, 16, 84, 184, 48);
+	move(IDC_NAV_DISPLAY, 16, 140, 184, 48);
+	move(IDC_NAV_PERFORMANCE, 16, 196, 184, 48);
+	move(IDC_NAV_GENERAL, 16, 252, 184, 48);
+	move(IDC_PAGE_TITLE, contentX, 28, contentWidth, 32);
+	move(IDC_PAGE_DESCRIPTION, contentX, 64, contentWidth, 24);
+
+	move(IDC_MODE_BALL, contentX, 112, cardWidth, 72);
+	move(IDC_VIDEO_MODE, contentX + cardWidth + cardGap, 112, cardWidth, 72);
+	move(IDC_WEB_MODE, contentX + (cardWidth + cardGap) * 2, 112, cardWidth, 72);
+	move(IDC_EMPTY_GUIDANCE, contentX, 196, contentWidth, 26);
+	move(101, contentX, 232, contentWidth, 24);
+	move(IDC_VIDEO_PATH, contentX, 260, contentWidth - 112, 30);
+	move(IDC_BROWSE_VIDEO, contentX + contentWidth - 100, 260, 100, 30);
+	move(IDC_PREVIEW_VIDEO, contentX + contentWidth - 100, 300, 100, 30);
+	move(104, contentX, 232, contentWidth, 24);
+	move(IDC_WEB_PATH, contentX, 260, contentWidth - 112, 30);
+	move(IDC_BROWSE_WEB, contentX + contentWidth - 100, 260, 100, 30);
+
+	move(102, contentX, 112, 180, 24);
+	move(IDC_DISPLAY_MODE, contentX, 144, 200, 150);
+	move(IDC_DISPLAY_DESCRIPTION, contentX + 220, 144, contentWidth - 220, 44);
+	const int displayListY = 208;
+	const int displayListHeight = (std::max)(160, footerY - displayListY - 52);
+	move(IDC_MONITOR_LIST, contentX, displayListY, contentWidth, displayListHeight);
+	move(IDC_MONITOR_VIDEO, contentX, displayListY + displayListHeight + 12, 300, 32);
+
+	move(IDC_PAUSE_FULLSCREEN, contentX, 112, contentWidth, 32);
+	move(IDC_PAUSE_BATTERY, contentX, 156, contentWidth, 32);
+	move(IDC_MUTED, contentX, 200, contentWidth, 32);
+	move(IDC_TOGGLE_PAUSE, contentX, 260, 180, 32);
+
+	move(IDC_STARTUP, contentX, 112, contentWidth, 32);
+	move(109, contentX, 176, contentWidth, 28);
+	move(103, contentX, 212, contentWidth, 24);
+	move(IDC_PROJECT_LINK, contentX, 252, 240, 32);
+	move(IDC_RESET, contentX, 312, 240, 32);
+
+	move(IDC_STATUS, contentX, footerY, contentWidth - 300, 28);
+	move(IDC_MEMORY, contentX + contentWidth - 290, footerY, 120, 28);
+	move(IDC_APPLY, logicalWidth - 300, footerY - 4, 88, 36);
+	move(IDC_SAVE, logicalWidth - 204, footerY - 4, 88, 36);
+	move(IDC_CANCEL, logicalWidth - 108, footerY - 4, 88, 36);
 
 	if (m_monitorList)
 	{
-		ListView_SetColumnWidth(m_monitorList, 0, ScaleForDpi(270, m_dpi));
-		ListView_SetColumnWidth(m_monitorList, 1, ScaleForDpi(120, m_dpi));
-		ListView_SetColumnWidth(m_monitorList, 2, ScaleForDpi(230, m_dpi));
+		const int firstColumn = contentWidth * 34 / 100;
+		const int secondColumn = contentWidth * 22 / 100;
+		ListView_SetColumnWidth(m_monitorList, 0, ScaleForDpi(firstColumn, m_dpi));
+		ListView_SetColumnWidth(m_monitorList, 1, ScaleForDpi(secondColumn, m_dpi));
+		ListView_SetColumnWidth(m_monitorList, 2, ScaleForDpi(contentWidth - firstColumn - secondColumn, m_dpi));
 	}
+}
+
+void SettingsWindow::ShowPage(Page page)
+{
+	m_activePage = page;
+	SetWindowTextW(
+		GetDlgItem(m_hwnd, IDC_PAGE_TITLE),
+		page == Page::Wallpaper ? L"Wallpaper" :
+		page == Page::Display ? L"Display" :
+		page == Page::Performance ? L"Performance" : L"General"
+	);
+	SetWindowTextW(
+		GetDlgItem(m_hwnd, IDC_PAGE_DESCRIPTION),
+		page == Page::Wallpaper ? L"Choose how your desktop looks." :
+		page == Page::Display ? L"Choose how wallpaper is arranged across displays." :
+		page == Page::Performance ? L"Tune playback and pause behavior." :
+		L"Startup and application information."
+	);
+
+	CheckDlgButton(m_hwnd, IDC_NAV_WALLPAPER, page == Page::Wallpaper ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_NAV_DISPLAY, page == Page::Display ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_NAV_PERFORMANCE, page == Page::Performance ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_NAV_GENERAL, page == Page::General ? BST_CHECKED : BST_UNCHECKED);
+
+	const auto show = [this](int id, bool visible)
+	{
+		HWND control = GetDlgItem(m_hwnd, id);
+		if (control)
+		{
+			ShowWindow(control, visible ? SW_SHOW : SW_HIDE);
+		}
+	};
+	const bool wallpaperPage = page == Page::Wallpaper;
+	const bool displayPage = page == Page::Display;
+	const bool performancePage = page == Page::Performance;
+	const bool generalPage = page == Page::General;
+	show(IDC_MODE_BALL, wallpaperPage);
+	show(IDC_VIDEO_MODE, wallpaperPage);
+	show(IDC_WEB_MODE, wallpaperPage);
+	show(IDC_EMPTY_GUIDANCE, wallpaperPage);
+	show(101, wallpaperPage);
+	show(IDC_VIDEO_PATH, wallpaperPage);
+	show(IDC_BROWSE_VIDEO, wallpaperPage);
+	show(IDC_PREVIEW_VIDEO, wallpaperPage);
+	show(104, wallpaperPage);
+	show(IDC_WEB_PATH, wallpaperPage);
+	show(IDC_BROWSE_WEB, wallpaperPage);
+	show(102, displayPage);
+	show(IDC_DISPLAY_MODE, displayPage);
+	show(IDC_DISPLAY_DESCRIPTION, displayPage);
+	show(IDC_MONITOR_LIST, displayPage);
+	show(IDC_MONITOR_VIDEO, displayPage);
+	show(IDC_PAUSE_FULLSCREEN, performancePage);
+	show(IDC_PAUSE_BATTERY, performancePage);
+	show(IDC_MUTED, performancePage);
+	show(IDC_TOGGLE_PAUSE, performancePage);
+	show(IDC_STARTUP, generalPage);
+	show(109, generalPage);
+	show(103, generalPage);
+	show(IDC_PROJECT_LINK, generalPage);
+	show(IDC_RESET, generalPage);
+	UpdateWallpaperFields();
+	UpdateDisplayDescription();
+}
+
+void SettingsWindow::UpdateWallpaperFields()
+{
+	const bool videoSelected = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+	const bool webSelected = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
+	const bool wallpaperPage = m_activePage == Page::Wallpaper;
+	const auto show = [this, wallpaperPage](int id, bool visible)
+	{
+		HWND control = GetDlgItem(m_hwnd, id);
+		if (control)
+		{
+			ShowWindow(control, wallpaperPage && visible ? SW_SHOW : SW_HIDE);
+		}
+	};
+	show(101, videoSelected);
+	show(IDC_VIDEO_PATH, videoSelected);
+	show(IDC_BROWSE_VIDEO, videoSelected);
+	show(IDC_PREVIEW_VIDEO, videoSelected);
+	show(104, webSelected);
+	show(IDC_WEB_PATH, webSelected);
+	show(IDC_BROWSE_WEB, webSelected);
+	show(IDC_EMPTY_GUIDANCE, !videoSelected && !webSelected);
+}
+
+void SettingsWindow::UpdateDisplayDescription()
+{
+	const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
+	const bool perMonitor = selection == 2;
+	const wchar_t* description = selection == 0
+		? L"Use one continuous wallpaper across connected displays."
+		: selection == 2
+			? L"Choose a separate video for each display."
+			: L"Show the same wallpaper independently on every display.";
+	SetWindowTextW(GetDlgItem(m_hwnd, IDC_DISPLAY_DESCRIPTION), description);
+	const int visibility = m_activePage == Page::Display && perMonitor ? SW_SHOW : SW_HIDE;
+	ShowWindow(m_monitorList, visibility);
+	ShowWindow(GetDlgItem(m_hwnd, IDC_MONITOR_VIDEO), visibility);
 }
 
 void SettingsWindow::PopulateControls(const AppSettings& settings)
@@ -392,6 +570,11 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 	CheckDlgButton(m_hwnd, IDC_PAUSE_BATTERY, settings.pauseOnBattery ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, settings.useVideoMode && !settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_WEB_MODE, settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(
+		m_hwnd,
+		IDC_MODE_BALL,
+		!settings.useVideoMode && !settings.useWebMode ? BST_CHECKED : BST_UNCHECKED
+	);
 
 	int selection = 1;
 	if (settings.displayMode == DisplayMode::Span)
@@ -403,6 +586,8 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 		selection = 2;
 	}
 	SendMessageW(m_displayMode, CB_SETCURSEL, selection, 0);
+	UpdateWallpaperFields();
+	UpdateDisplayDescription();
 }
 
 bool SettingsWindow::ReadControls(AppSettings& settings)
@@ -524,6 +709,8 @@ void SettingsWindow::BrowseVideoPath()
 		m_pendingSettings.useWebMode = false;
 		CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 		CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
+		CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+		UpdateWallpaperFields();
 	}
 }
 
@@ -556,6 +743,8 @@ void SettingsWindow::BrowseWebPackage()
 	m_pendingSettings.useVideoMode = false;
 	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_CHECKED);
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+	UpdateWallpaperFields();
 }
 
 void SettingsWindow::ChooseMonitorVideo()
@@ -590,6 +779,8 @@ void SettingsWindow::ChooseMonitorVideo()
 	m_pendingSettings.useWebMode = false;
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+	UpdateWallpaperFields();
 	UpdateMonitorRows();
 	ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 }
@@ -606,6 +797,8 @@ void SettingsWindow::PreviewVideo()
 	preview.useWebMode = false;
 	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
 	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+	UpdateWallpaperFields();
 	SetWindowTextW(m_videoPath, preview.videoPath.c_str());
 
 	std::wstring error;
@@ -738,6 +931,18 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		ApplyWindowTheme();
 		return CreateControls() ? 0 : -1;
 
+	case WM_SIZE:
+		LayoutControls();
+		return 0;
+
+	case WM_GETMINMAXINFO:
+	{
+		auto* limits = reinterpret_cast<MINMAXINFO*>(lParam);
+		limits->ptMinTrackSize.x = ScaleForDpi(820, m_dpi);
+		limits->ptMinTrackSize.y = ScaleForDpi(620, m_dpi);
+		return 0;
+	}
+
 	case WM_DPICHANGED:
 		m_dpi = HIWORD(wParam);
 		if (m_dpi == 0)
@@ -798,38 +1003,56 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 				}
 			}
 			return 0;
+		case IDC_NAV_WALLPAPER: ShowPage(Page::Wallpaper); return 0;
+		case IDC_NAV_DISPLAY: ShowPage(Page::Display); return 0;
+		case IDC_NAV_PERFORMANCE: ShowPage(Page::Performance); return 0;
+		case IDC_NAV_GENERAL: ShowPage(Page::General); return 0;
 		case IDC_BROWSE_VIDEO: BrowseVideoPath(); return 0;
 		case IDC_BROWSE_WEB: BrowseWebPackage(); return 0;
 		case IDC_PREVIEW_VIDEO: PreviewVideo(); return 0;
 		case IDC_MONITOR_VIDEO: ChooseMonitorVideo(); return 0;
+		case IDC_MODE_BALL:
 		case IDC_VIDEO_MODE:
-			m_pendingSettings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
-			if (m_pendingSettings.useVideoMode)
-			{
-				m_pendingSettings.useWebMode = false;
-				CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-			}
-			return 0;
 		case IDC_WEB_MODE:
-			m_pendingSettings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
-			if (m_pendingSettings.useWebMode)
+			if (HIWORD(wParam) == BN_CLICKED)
 			{
-				m_pendingSettings.useVideoMode = false;
-				CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
+				m_pendingSettings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+				m_pendingSettings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
+				UpdateWallpaperFields();
 			}
 			return 0;
-		case IDC_DISPLAY_MODE:
-			if (HIWORD(wParam) == CBN_SELCHANGE && SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0) == 2)
+		case IDC_PROJECT_LINK:
+		{
+			HINSTANCE result = ShellExecuteW(
+				m_hwnd,
+				L"open",
+				L"https://github.com/noone313/8K-WALL",
+				nullptr,
+				nullptr,
+				SW_SHOWNORMAL
+			);
+			if (reinterpret_cast<INT_PTR>(result) <= 32)
 			{
-				if (m_monitorPaths.size() < m_monitors.size())
+				ShowError(L"Could not open the project website.");
+			}
+			return 0;
+		}
+		case IDC_DISPLAY_MODE:
+			if (HIWORD(wParam) == CBN_SELCHANGE)
+			{
+				UpdateDisplayDescription();
+				if (SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0) == 2)
 				{
-					m_monitorPaths.resize(m_monitors.size());
+					if (m_monitorPaths.size() < m_monitors.size())
+					{
+						m_monitorPaths.resize(m_monitors.size());
+					}
+					if (!m_monitorPaths.empty() && m_monitorPaths[0].empty() && !m_pendingSettings.videoPath.empty())
+					{
+						m_monitorPaths[0] = m_pendingSettings.videoPath;
+					}
+					UpdateMonitorRows();
 				}
-				if (!m_monitorPaths.empty() && m_monitorPaths[0].empty() && !m_pendingSettings.videoPath.empty())
-				{
-					m_monitorPaths[0] = m_pendingSettings.videoPath;
-				}
-				UpdateMonitorRows();
 			}
 			return 0;
 		case IDC_TOGGLE_PAUSE:
