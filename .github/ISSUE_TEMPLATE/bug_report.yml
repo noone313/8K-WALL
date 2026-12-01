@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a reproducible problem with LiveWallpaperMVP.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, search for an existing report. Remove personal paths or private details from logs.
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      description: Include the edition, version, and build if known.
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: LiveWallpaperMVP version
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: displays
+    attributes:
+      label: Display and graphics setup
+      description: Number of displays, resolutions, and GPU if relevant.
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Settings...
+        2. Choose...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Paste only relevant lines and redact usernames, private paths, or other sensitive details.
+      render: text
+    validations:
+      required: false
