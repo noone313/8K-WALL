@@ -11,6 +11,7 @@ permissions:
 jobs:
   release:
     runs-on: windows-2025
+    timeout-minutes: 30
 
     steps:
       - name: Check out source
@@ -93,14 +94,36 @@ jobs:
           if ($isTestCertificate) {
             $publicCertificate = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP-Test.cer'
             Export-Certificate -Cert $certificate -FilePath $publicCertificate -Type CERT -Force | Out-Null
-            Import-Certificate -FilePath $publicCertificate -CertStoreLocation 'Cert:\CurrentUser\Root' -ErrorAction Stop | Out-Null
-            Import-Certificate -FilePath $publicCertificate -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' -ErrorAction Stop | Out-Null
-            foreach ($store in @('Root', 'TrustedPublisher')) {
-              $storePath = "Cert:\CurrentUser\$store"
-              $trustedCertificate = Get-ChildItem -Path $storePath |
-                Where-Object { $_.Thumbprint -eq $certificate.Thumbprint }
-              if (-not $trustedCertificate) {
-                throw "The test certificate was not found in CurrentUser\$store after import."
+            $testCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($publicCertificate)
+            foreach ($storeName in @(
+              [System.Security.Cryptography.X509Certificates.StoreName]::Root,
+              [System.Security.Cryptography.X509Certificates.StoreName]::TrustedPublisher
+            )) {
+              $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+                $storeName,
+                [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser
+              )
+              $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+              try {
+                $existingCertificate = $store.Certificates.Find(
+                  [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint,
+                  $testCertificate.Thumbprint,
+                  $false
+                )
+                if ($existingCertificate.Count -eq 0) {
+                  $store.Add($testCertificate)
+                }
+                $verifiedCertificate = $store.Certificates.Find(
+                  [System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint,
+                  $testCertificate.Thumbprint,
+                  $false
+                )
+                if ($verifiedCertificate.Count -eq 0) {
+                  throw "The test certificate was not added to CurrentUser\$storeName."
+                }
+              }
+              finally {
+                $store.Close()
               }
             }
           }
