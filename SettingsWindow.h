@@ -71,6 +71,9 @@ private:
 	void CancelAndClose();
 	void UpdateMemoryLabel();
 	void UpdatePauseButton();
+	void ApplyWindowTheme();
+	void RefreshFont();
+	void LayoutControls();
 	void ShowError(const std::wstring& message) const;
 
 	static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -86,6 +89,7 @@ private:
 	HWND m_memoryLabel = nullptr;
 	HWND m_pauseButton = nullptr;
 	HFONT m_font = nullptr;
+	UINT m_dpi = 96;
 
 	AppSettings m_initialSettings;
 	AppSettings m_pendingSettings;

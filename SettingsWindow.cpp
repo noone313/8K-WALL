@@ -4,6 +4,7 @@
 #include "resource.h"
 
 #include <commdlg.h>
+#include <dwmapi.h>
 #include <psapi.h>
 #include <shlobj.h>
 
@@ -13,18 +14,89 @@ namespace
 {
 	constexpr wchar_t WINDOW_CLASS[] = L"LiveWallpaperSettingsWindowClass";
 	constexpr UINT_PTR MEMORY_TIMER_ID = 1;
+	constexpr wchar_t PERSONALIZE_KEY[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+	constexpr wchar_t APPS_USE_LIGHT_THEME_VALUE[] = L"AppsUseLightTheme";
+
+	int ScaleForDpi(int value, UINT dpi)
+	{
+		return MulDiv(value, static_cast<int>(dpi ? dpi : 96), 96);
+	}
+
+	BOOL CALLBACK MatchFontFace(const LOGFONTW* font, const TEXTMETRICW*, DWORD, LPARAM parameter)
+	{
+		auto* requestedFace = reinterpret_cast<const wchar_t*>(parameter);
+		return _wcsicmp(font->lfFaceName, requestedFace) == 0 ? 1 : 0;
+	}
+
+	bool FontFaceExists(HWND hwnd, const wchar_t* faceName)
+	{
+		HDC dc = GetDC(hwnd);
+		if (!dc)
+		{
+			return false;
+		}
+
+		LOGFONTW requested = {};
+		requested.lfCharSet = DEFAULT_CHARSET;
+		wcscpy_s(requested.lfFaceName, faceName);
+		const bool found = EnumFontFamiliesExW(
+			dc,
+			&requested,
+			MatchFontFace,
+			reinterpret_cast<LPARAM>(faceName),
+			0
+		) != 0;
+		ReleaseDC(hwnd, dc);
+		return found;
+	}
+
+	HFONT CreateSettingsFont(HWND hwnd, UINT dpi)
+	{
+		NONCLIENTMETRICSW metrics = {};
+		metrics.cbSize = sizeof(metrics);
+		if (!SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi))
+		{
+			if (!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0))
+			{
+				return nullptr;
+			}
+		}
+
+		LOGFONTW font = metrics.lfMessageFont;
+		const wchar_t* preferredFace = FontFaceExists(hwnd, L"Segoe UI Variable")
+			? L"Segoe UI Variable"
+			: L"Segoe UI";
+		wcscpy_s(font.lfFaceName, preferredFace);
+		return CreateFontIndirectW(&font);
+	}
+
+	bool IsDarkModePreferred()
+	{
+		DWORD useLightTheme = 1;
+		DWORD size = sizeof(useLightTheme);
+		return RegGetValueW(
+			HKEY_CURRENT_USER,
+			PERSONALIZE_KEY,
+			APPS_USE_LIGHT_THEME_VALUE,
+			RRF_RT_REG_DWORD,
+			nullptr,
+			&useLightTheme,
+			&size
+		) == ERROR_SUCCESS && useLightTheme == 0;
+	}
 
 	HWND AddControl(HWND parent, const wchar_t* type, const wchar_t* text, DWORD style, int x, int y, int width, int height, int id)
 	{
+		const UINT dpi = GetDpiForWindow(parent);
 		return CreateWindowExW(
 			0,
 			type,
 			text,
 			WS_CHILD | WS_VISIBLE | style,
-			x,
-			y,
-			width,
-			height,
+			ScaleForDpi(x, dpi),
+			ScaleForDpi(y, dpi),
+			ScaleForDpi(width, dpi),
+			ScaleForDpi(height, dpi),
 			parent,
 			reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
 			reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(parent, GWLP_HINSTANCE)),
@@ -81,7 +153,13 @@ bool SettingsWindow::Show()
 	windowClass.lpfnWndProc = WindowProc;
 	windowClass.hInstance = m_instance;
 	windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-	windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+	windowClass.hIcon = LoadIconW(m_instance, MAKEINTRESOURCEW(IDI_APP_ICON));
+	windowClass.hIconSm = windowClass.hIcon;
+	if (!windowClass.hIcon)
+	{
+		windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+		windowClass.hIconSm = windowClass.hIcon;
+	}
 	windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
 	windowClass.lpszClassName = WINDOW_CLASS;
 	if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
@@ -99,11 +177,11 @@ bool SettingsWindow::Show()
 		WS_EX_DLGMODALFRAME,
 		WINDOW_CLASS,
 		windowTitle,
-		WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+		WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
 		CW_USEDEFAULT,
 		CW_USEDEFAULT,
-		700,
-		750,
+		ScaleForDpi(700, GetDpiForSystem()),
+		ScaleForDpi(750, GetDpiForSystem()),
 		nullptr,
 		nullptr,
 		m_instance,
@@ -122,27 +200,26 @@ bool SettingsWindow::Show()
 
 bool SettingsWindow::CreateControls()
 {
-	m_font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
 	AddControl(m_hwnd, L"BUTTON", L"Video", BS_GROUPBOX, 12, 10, 660, 82, 100);
 	AddControl(m_hwnd, L"STATIC", L"Video file:", 0, 26, 42, 86, 22, 101);
 	m_videoPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 39, 374, 25, IDC_VIDEO_PATH);
 	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 498, 39, 78, 25, IDC_BROWSE_VIDEO);
 	AddControl(m_hwnd, L"BUTTON", L"Preview", BS_PUSHBUTTON, 582, 39, 78, 25, IDC_PREVIEW_VIDEO);
 
-	AddControl(m_hwnd, L"BUTTON", L"Web Wallpaper", BS_GROUPBOX, 12, 100, 660, 75, 0);
+	AddControl(m_hwnd, L"BUTTON", L"Web Wallpaper", BS_GROUPBOX, 12, 100, 660, 75, 105);
 	AddControl(m_hwnd, L"STATIC", L"Package folder:", 0, 26, 127, 86, 22, 104);
 	m_webPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 116, 122, 460, 25, IDC_WEB_PATH);
 	AddControl(m_hwnd, L"BUTTON", L"Browse...", BS_PUSHBUTTON, 582, 122, 78, 25, IDC_BROWSE_WEB);
 
-	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 185, 660, 142, 0);
+	AddControl(m_hwnd, L"BUTTON", L"Playback Options", BS_GROUPBOX, 12, 185, 660, 142, 106);
 	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX, 28, 209, 245, 24, IDC_STARTUP);
 	AddControl(m_hwnd, L"BUTTON", L"Mute audio", BS_AUTOCHECKBOX, 322, 209, 220, 24, IDC_MUTED);
 	AddControl(m_hwnd, L"BUTTON", L"Pause on fullscreen", BS_AUTOCHECKBOX, 28, 242, 275, 24, IDC_PAUSE_FULLSCREEN);
 	AddControl(m_hwnd, L"BUTTON", L"Pause on battery", BS_AUTOCHECKBOX, 322, 242, 270, 24, IDC_PAUSE_BATTERY);
-	AddControl(m_hwnd, L"BUTTON", L"تشغيل الفيديو", BS_AUTOCHECKBOX, 28, 275, 245, 24, IDC_VIDEO_MODE);
-	AddControl(m_hwnd, L"BUTTON", L"تشغيل خلفية الويب", BS_AUTOCHECKBOX, 322, 275, 270, 24, IDC_WEB_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"Enable video playback", BS_AUTOCHECKBOX, 28, 275, 245, 24, IDC_VIDEO_MODE);
+	AddControl(m_hwnd, L"BUTTON", L"Enable Web wallpaper", BS_AUTOCHECKBOX, 322, 275, 270, 24, IDC_WEB_MODE);
 
-	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 337, 660, 270, 0);
+	AddControl(m_hwnd, L"BUTTON", L"Displays", BS_GROUPBOX, 12, 337, 660, 270, 107);
 	AddControl(m_hwnd, L"STATIC", L"Display mode:", 0, 28, 361, 100, 22, 102);
 	m_displayMode = AddControl(m_hwnd, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 357, 160, 100, IDC_DISPLAY_MODE);
 	SendMessageW(m_displayMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Span"));
@@ -165,13 +242,13 @@ bool SettingsWindow::CreateControls()
 	LVCOLUMNW column = {};
 	column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
 	column.pszText = const_cast<LPWSTR>(L"Display");
-	column.cx = 270;
+	column.cx = ScaleForDpi(270, m_dpi);
 	ListView_InsertColumn(m_monitorList, 0, &column);
 	column.pszText = const_cast<LPWSTR>(L"Resolution");
-	column.cx = 120;
+	column.cx = ScaleForDpi(120, m_dpi);
 	ListView_InsertColumn(m_monitorList, 1, &column);
 	column.pszText = const_cast<LPWSTR>(L"Video file");
-	column.cx = 230;
+	column.cx = ScaleForDpi(230, m_dpi);
 	ListView_InsertColumn(m_monitorList, 2, &column);
 
 	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON, 28, 552, 260, 28, IDC_MONITOR_VIDEO);
@@ -192,15 +269,7 @@ bool SettingsWindow::CreateControls()
 		return false;
 	}
 
-	EnumChildWindows(
-		m_hwnd,
-		[](HWND control, LPARAM font) -> BOOL
-		{
-			SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(reinterpret_cast<HFONT>(font)), TRUE);
-			return TRUE;
-		},
-		reinterpret_cast<LPARAM>(m_font)
-	);
+	RefreshFont();
 
 	AppSettings initial = m_initialSettings;
 	PopulateControls(initial);
@@ -208,8 +277,109 @@ bool SettingsWindow::CreateControls()
 	UpdateMonitorRows();
 	UpdatePauseButton();
 	UpdateMemoryLabel();
+	LayoutControls();
 	SetTimer(m_hwnd, MEMORY_TIMER_ID, 1000, nullptr);
 	return true;
+}
+
+void SettingsWindow::ApplyWindowTheme()
+{
+	HIGHCONTRASTW highContrast = {};
+	highContrast.cbSize = sizeof(highContrast);
+	const bool highContrastEnabled =
+		SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
+		(highContrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+
+	const BOOL darkMode = IsDarkModePreferred() && !highContrastEnabled;
+	DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
+
+	if (!highContrastEnabled)
+	{
+		const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+		DwmSetWindowAttribute(m_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+		const DWORD backdrop = 2;
+		DwmSetWindowAttribute(m_hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+	}
+}
+
+void SettingsWindow::RefreshFont()
+{
+	HFONT font = CreateSettingsFont(m_hwnd, m_dpi);
+	if (!font)
+	{
+		return;
+	}
+
+	HFONT previousFont = m_font;
+	m_font = font;
+	EnumChildWindows(
+		m_hwnd,
+		[](HWND control, LPARAM fontParameter) -> BOOL
+		{
+			SendMessageW(control, WM_SETFONT, static_cast<WPARAM>(fontParameter), TRUE);
+			return TRUE;
+		},
+		reinterpret_cast<LPARAM>(m_font)
+	);
+	if (previousFont)
+	{
+		DeleteObject(previousFont);
+	}
+}
+
+void SettingsWindow::LayoutControls()
+{
+	const auto move = [this](int id, int x, int y, int width, int height)
+	{
+		HWND control = GetDlgItem(m_hwnd, id);
+		if (control)
+		{
+			SetWindowPos(
+				control,
+				nullptr,
+				ScaleForDpi(x, m_dpi),
+				ScaleForDpi(y, m_dpi),
+				ScaleForDpi(width, m_dpi),
+				ScaleForDpi(height, m_dpi),
+				SWP_NOZORDER | SWP_NOACTIVATE
+			);
+		}
+	};
+
+	move(100, 12, 10, 660, 82);
+	move(101, 26, 42, 86, 22);
+	move(IDC_VIDEO_PATH, 116, 39, 374, 25);
+	move(IDC_BROWSE_VIDEO, 498, 39, 78, 25);
+	move(IDC_PREVIEW_VIDEO, 582, 39, 78, 25);
+	move(105, 12, 100, 660, 75);
+	move(104, 26, 127, 86, 22);
+	move(IDC_WEB_PATH, 116, 122, 460, 25);
+	move(IDC_BROWSE_WEB, 582, 122, 78, 25);
+	move(106, 12, 185, 660, 142);
+	move(IDC_STARTUP, 28, 209, 245, 24);
+	move(IDC_MUTED, 322, 209, 220, 24);
+	move(IDC_PAUSE_FULLSCREEN, 28, 242, 275, 24);
+	move(IDC_PAUSE_BATTERY, 322, 242, 270, 24);
+	move(IDC_VIDEO_MODE, 28, 275, 245, 24);
+	move(IDC_WEB_MODE, 322, 275, 270, 24);
+	move(107, 12, 337, 660, 270);
+	move(102, 28, 361, 100, 22);
+	move(IDC_DISPLAY_MODE, 130, 357, 160, 100);
+	move(IDC_MONITOR_LIST, 28, 393, 628, 150);
+	move(IDC_MONITOR_VIDEO, 28, 552, 260, 28);
+	move(IDC_MEMORY, 310, 557, 200, 22);
+	move(103, 530, 557, 135, 22);
+	move(IDC_TOGGLE_PAUSE, 28, 625, 200, 30);
+	move(IDC_RESET, 325, 665, 90, 30);
+	move(IDC_SAVE, 465, 665, 90, 30);
+	move(IDC_CANCEL, 565, 665, 90, 30);
+
+	if (m_monitorList)
+	{
+		ListView_SetColumnWidth(m_monitorList, 0, ScaleForDpi(270, m_dpi));
+		ListView_SetColumnWidth(m_monitorList, 1, ScaleForDpi(120, m_dpi));
+		ListView_SetColumnWidth(m_monitorList, 2, ScaleForDpi(230, m_dpi));
+	}
 }
 
 void SettingsWindow::PopulateControls(const AppSettings& settings)
@@ -560,7 +730,42 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 	switch (message)
 	{
 	case WM_CREATE:
+		m_dpi = GetDpiForWindow(m_hwnd);
+		if (m_dpi == 0)
+		{
+			m_dpi = GetDpiForSystem();
+		}
+		ApplyWindowTheme();
 		return CreateControls() ? 0 : -1;
+
+	case WM_DPICHANGED:
+		m_dpi = HIWORD(wParam);
+		if (m_dpi == 0)
+		{
+			m_dpi = GetDpiForSystem();
+		}
+		if (const RECT* suggested = reinterpret_cast<const RECT*>(lParam))
+		{
+			SetWindowPos(
+				m_hwnd,
+				nullptr,
+				suggested->left,
+				suggested->top,
+				suggested->right - suggested->left,
+				suggested->bottom - suggested->top,
+				SWP_NOZORDER | SWP_NOACTIVATE
+			);
+		}
+		RefreshFont();
+		LayoutControls();
+		return 0;
+
+	case WM_SETTINGCHANGE:
+	case WM_SYSCOLORCHANGE:
+	case WM_THEMECHANGED:
+		ApplyWindowTheme();
+		InvalidateRect(m_hwnd, nullptr, TRUE);
+		return DefWindowProcW(m_hwnd, message, wParam, lParam);
 
 	case WM_COMMAND:
 		switch (LOWORD(wParam))
@@ -663,6 +868,11 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		KillTimer(destroyedWindow, MEMORY_TIMER_ID);
 		SetWindowLongPtrW(destroyedWindow, GWLP_USERDATA, 0);
 		m_hwnd = nullptr;
+		if (m_font)
+		{
+			DeleteObject(m_font);
+			m_font = nullptr;
+		}
 		return DefWindowProcW(destroyedWindow, message, wParam, lParam);
 	}
 	}
