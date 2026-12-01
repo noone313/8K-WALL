@@ -41,7 +41,7 @@ For local signing, use [scripts/Sign-Release.ps1](./scripts/Sign-Release.ps1). T
     -CreateTestCertificate
 ```
 
-The script prompts for a PFX password and stores the test PFX under Local AppData, outside the repository. Self-signed certificates are not trusted on other computers; Windows may report `NotTrusted` or `UnknownError` for the untrusted chain, which the script distinguishes from a missing or invalid signature. Never distribute a self-signed certificate to suppress Windows warnings.
+The script prompts for a PFX password and stores the test PFX under Local AppData, outside the repository. Self-signed certificates are not trusted on other computers; Windows may report `NotTrusted` or `UnknownError` for the untrusted chain, which the script distinguishes from a missing or invalid signature. Only use the test installer with a certificate you generated and control; installing a self-signed certificate explicitly trusts that publisher for the current Windows user and is not appropriate for public releases.
 
 For public releases, obtain an Authenticode code-signing certificate from a trusted CA. The CA verifies the publisher identity. A PFX must contain the private key and be exportable for this workflow; if the CA uses a hardware token or cloud-only key, use its signing integration instead. To sign locally with a CA-issued PFX:
 

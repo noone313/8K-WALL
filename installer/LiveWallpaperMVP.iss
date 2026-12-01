@@ -100,7 +100,7 @@ begin
   begin
     if not Exec(
       'certutil.exe',
-      '-user -addstore Root "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
+      '-f -user -addstore Root "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
       '',
       SW_HIDE,
       ewWaitUntilTerminated,
@@ -116,7 +116,7 @@ begin
 
     if not Exec(
       'certutil.exe',
-      '-user -addstore TrustedPublisher "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
+      '-f -user -addstore TrustedPublisher "' + ExpandConstant('{tmp}\LiveWallpaperMVP-Test.cer') + '"',
       '',
       SW_HIDE,
       ewWaitUntilTerminated,

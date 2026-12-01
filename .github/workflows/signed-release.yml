@@ -93,10 +93,16 @@ jobs:
           if ($isTestCertificate) {
             $publicCertificate = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP-Test.cer'
             Export-Certificate -Cert $certificate -FilePath $publicCertificate -Type CERT -Force | Out-Null
-            & certutil.exe -user -addstore Root $publicCertificate
-            if ($LASTEXITCODE -ne 0) { throw 'Unable to trust the test certificate on the runner.' }
-            & certutil.exe -user -addstore TrustedPublisher $publicCertificate
-            if ($LASTEXITCODE -ne 0) { throw 'Unable to add the test publisher on the runner.' }
+            Import-Certificate -FilePath $publicCertificate -CertStoreLocation 'Cert:\CurrentUser\Root' -ErrorAction Stop | Out-Null
+            Import-Certificate -FilePath $publicCertificate -CertStoreLocation 'Cert:\CurrentUser\TrustedPublisher' -ErrorAction Stop | Out-Null
+            foreach ($store in @('Root', 'TrustedPublisher')) {
+              $storePath = "Cert:\CurrentUser\$store"
+              $trustedCertificate = Get-ChildItem -Path $storePath |
+                Where-Object { $_.Thumbprint -eq $certificate.Thumbprint }
+              if (-not $trustedCertificate) {
+                throw "The test certificate was not found in CurrentUser\$store after import."
+              }
+            }
           }
           [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
 
@@ -203,8 +209,12 @@ jobs:
           $publicCertificatePath = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP-Test.cer'
           if (Test-Path $publicCertificatePath) {
             $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($publicCertificatePath)
-            & certutil.exe -user -delstore Root $certificate.SerialNumber 2>$null
-            & certutil.exe -user -delstore TrustedPublisher $certificate.SerialNumber 2>$null
+            foreach ($store in @('Root', 'TrustedPublisher')) {
+              $storePath = "Cert:\CurrentUser\$store"
+              Get-ChildItem -Path $storePath |
+                Where-Object { $_.Thumbprint -eq $certificate.Thumbprint } |
+                Remove-Item -Force
+            }
             Remove-Item -LiteralPath $publicCertificatePath -Force
           }
 
