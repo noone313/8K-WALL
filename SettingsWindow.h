@@ -83,10 +83,18 @@ private:
 		General
 	};
 
+	enum class WallpaperMode
+	{
+		Ball,
+		Video,
+		Web
+	};
+
 	bool CreateControls();
 	void PopulateControls(const AppSettings& settings);
 	bool ReadControls(AppSettings& settings);
 	void ShowPage(Page page);
+	void SetWallpaperMode(WallpaperMode mode);
 	void UpdateWallpaperFields();
 	void UpdateDisplayDescription();
 	void UpdateMonitorRows();
@@ -108,8 +116,10 @@ private:
 	bool RestoreWindowPlacement();
 	void SaveWindowPlacement() const;
 	void ApplyWindowTheme();
+	void UpdateThemeResources();
 	void RefreshFont();
 	void LayoutControls();
+	void DrawCustomButton(const DRAWITEMSTRUCT& drawItem) const;
 	void ShowError(const std::wstring& message) const;
 
 	static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -128,7 +138,20 @@ private:
 	HWND m_statusLabel = nullptr;
 	HWND m_tooltip = nullptr;
 	HFONT m_font = nullptr;
+	HFONT m_headingFont = nullptr;
+	HBRUSH m_backgroundBrush = nullptr;
+	HBRUSH m_sidebarBrush = nullptr;
+	HBRUSH m_surfaceBrush = nullptr;
 	UINT m_dpi = 96;
+	bool m_darkMode = false;
+	bool m_highContrast = false;
+	COLORREF m_backgroundColor = 0;
+	COLORREF m_sidebarColor = 0;
+	COLORREF m_surfaceColor = 0;
+	COLORREF m_textColor = 0;
+	COLORREF m_mutedTextColor = 0;
+	COLORREF m_accentColor = 0;
+	COLORREF m_borderColor = 0;
 
 	AppSettings m_initialSettings;
 	AppSettings m_pendingSettings;
@@ -146,4 +169,5 @@ private:
 	bool m_pendingStartupEnabled = false;
 	AppSettings m_applySettings;
 	Page m_activePage = Page::Wallpaper;
+	WallpaperMode m_wallpaperMode = WallpaperMode::Ball;
 };

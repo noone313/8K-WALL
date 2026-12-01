@@ -222,6 +222,16 @@ namespace
 			nullptr
 		);
 	}
+
+	COLORREF MixColors(COLORREF foreground, COLORREF background, unsigned int foregroundPercent)
+	{
+		const unsigned int backgroundPercent = 100 - foregroundPercent;
+		return RGB(
+			(GetRValue(foreground) * foregroundPercent + GetRValue(background) * backgroundPercent) / 100,
+			(GetGValue(foreground) * foregroundPercent + GetGValue(background) * backgroundPercent) / 100,
+			(GetBValue(foreground) * foregroundPercent + GetBValue(background) * backgroundPercent) / 100
+		);
+	}
 }
 
 SettingsWindow::SettingsWindow(
@@ -279,7 +289,7 @@ bool SettingsWindow::Show()
 		windowClass.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
 		windowClass.hIconSm = windowClass.hIcon;
 	}
-	windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+	windowClass.hbrBackground = nullptr;
 	windowClass.lpszClassName = WINDOW_CLASS;
 	if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
 	{
@@ -334,11 +344,11 @@ bool SettingsWindow::Show()
 
 bool SettingsWindow::CreateControls()
 {
-	AddControl(m_hwnd, L"STATIC", L"LiveWallpaperMVP", SS_LEFT, 24, 24, 170, 28, 108);
-	AddControl(m_hwnd, L"BUTTON", L"&Wallpaper", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_GROUP | WS_TABSTOP, 16, 84, 184, 48, IDC_NAV_WALLPAPER);
-	AddControl(m_hwnd, L"BUTTON", L"&Display", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 140, 184, 48, IDC_NAV_DISPLAY);
-	AddControl(m_hwnd, L"BUTTON", L"Per&formance", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 196, 184, 48, IDC_NAV_PERFORMANCE);
-	AddControl(m_hwnd, L"BUTTON", L"&General", BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP, 16, 252, 184, 48, IDC_NAV_GENERAL);
+	AddControl(m_hwnd, L"STATIC", L"LiveWallpaperMVP", SS_LEFT, 64, 24, 140, 32, 108);
+	AddControl(m_hwnd, L"BUTTON", L"&Wallpaper", BS_OWNERDRAW | WS_GROUP | WS_TABSTOP, 16, 84, 184, 48, IDC_NAV_WALLPAPER);
+	AddControl(m_hwnd, L"BUTTON", L"&Display", BS_OWNERDRAW | WS_TABSTOP, 16, 140, 184, 48, IDC_NAV_DISPLAY);
+	AddControl(m_hwnd, L"BUTTON", L"Per&formance", BS_OWNERDRAW | WS_TABSTOP, 16, 196, 184, 48, IDC_NAV_PERFORMANCE);
+	AddControl(m_hwnd, L"BUTTON", L"&General", BS_OWNERDRAW | WS_TABSTOP, 16, 252, 184, 48, IDC_NAV_GENERAL);
 
 	AddControl(m_hwnd, L"STATIC", L"Wallpaper", SS_LEFT, 224, 28, 500, 32, IDC_PAGE_TITLE);
 	AddControl(m_hwnd, L"STATIC", L"Choose how your desktop looks.", SS_LEFT, 224, 64, 520, 24, IDC_PAGE_DESCRIPTION);
@@ -346,7 +356,7 @@ bool SettingsWindow::CreateControls()
 	AddControl(
 		m_hwnd,
 		L"BUTTON",
-		L"Animated Ball\nLightweight built-in wallpaper",
+		L"Animated Ball\nLow resource usage",
 		BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_GROUP | WS_TABSTOP,
 		224,
 		112,
@@ -368,7 +378,7 @@ bool SettingsWindow::CreateControls()
 	AddControl(
 		m_hwnd,
 		L"BUTTON",
-		L"Web &page\nRender a local HTML package",
+		L"Web &page\nHTML, Canvas & WebGL",
 		BS_AUTORADIOBUTTON | BS_PUSHLIKE | BS_MULTILINE | WS_TABSTOP,
 		568,
 		112,
@@ -380,13 +390,13 @@ bool SettingsWindow::CreateControls()
 
 	AddControl(m_hwnd, L"STATIC", L"Video file:", SS_LEFT, 224, 212, 100, 24, 101);
 	m_videoPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 224, 240, 430, 30, IDC_VIDEO_PATH);
-	AddControl(m_hwnd, L"BUTTON", L"&Browse...", BS_PUSHBUTTON | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_VIDEO);
-	AddControl(m_hwnd, L"BUTTON", L"P&review", BS_PUSHBUTTON | WS_TABSTOP, 664, 280, 92, 30, IDC_PREVIEW_VIDEO);
+	AddControl(m_hwnd, L"BUTTON", L"&Browse...", BS_OWNERDRAW | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_VIDEO);
+	AddControl(m_hwnd, L"BUTTON", L"P&review", BS_OWNERDRAW | WS_TABSTOP, 664, 280, 92, 30, IDC_PREVIEW_VIDEO);
 	AddControl(m_hwnd, L"STATIC", L"", SS_LEFT, 224, 340, 532, 36, IDC_VIDEO_ERROR);
 
 	AddControl(m_hwnd, L"STATIC", L"Web package folder:", SS_LEFT, 224, 212, 180, 24, 104);
 	m_webPath = AddControl(m_hwnd, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 224, 240, 430, 30, IDC_WEB_PATH);
-	AddControl(m_hwnd, L"BUTTON", L"&Browse...", BS_PUSHBUTTON | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_WEB);
+	AddControl(m_hwnd, L"BUTTON", L"&Browse...", BS_OWNERDRAW | WS_TABSTOP, 664, 240, 92, 30, IDC_BROWSE_WEB);
 	AddControl(m_hwnd, L"STATIC", L"", SS_LEFT, 224, 300, 532, 36, IDC_WEB_ERROR);
 
 	AddControl(m_hwnd, L"STATIC", L"Display mode:", SS_LEFT, 224, 112, 120, 26, 102);
@@ -422,12 +432,12 @@ bool SettingsWindow::CreateControls()
 	column.cx = ScaleForDpi(232, m_dpi);
 	ListView_InsertColumn(m_monitorList, 2, &column);
 
-	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_PUSHBUTTON | WS_TABSTOP, 224, 484, 300, 32, IDC_MONITOR_VIDEO);
+	AddControl(m_hwnd, L"BUTTON", L"Choose video for selected display...", BS_OWNERDRAW | WS_TABSTOP, 224, 484, 300, 32, IDC_MONITOR_VIDEO);
 
 	AddControl(m_hwnd, L"BUTTON", L"Pause on &fullscreen", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 112, 360, 32, IDC_PAUSE_FULLSCREEN);
 	AddControl(m_hwnd, L"BUTTON", L"Pause on &battery", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 156, 360, 32, IDC_PAUSE_BATTERY);
 	AddControl(m_hwnd, L"BUTTON", L"&Mute audio", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 200, 360, 32, IDC_MUTED);
-	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_PUSHBUTTON | WS_TABSTOP, 224, 260, 180, 32, IDC_TOGGLE_PAUSE);
+	m_pauseButton = AddControl(m_hwnd, L"BUTTON", L"Pause wallpaper", BS_OWNERDRAW | WS_TABSTOP, 224, 260, 180, 32, IDC_TOGGLE_PAUSE);
 
 	AddControl(m_hwnd, L"BUTTON", L"Run at Windows startup", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 112, 360, 32, IDC_STARTUP);
 	AddControl(m_hwnd, L"STATIC", L"About LiveWallpaperMVP", SS_LEFT, 224, 176, 360, 28, 109);
@@ -437,14 +447,14 @@ bool SettingsWindow::CreateControls()
 		wcscpy_s(versionText, L"Version 1.0");
 	}
 	AddControl(m_hwnd, L"STATIC", versionText, SS_LEFT, 224, 212, 180, 24, 103);
-	AddControl(m_hwnd, L"BUTTON", L"Open project on GitHub", BS_PUSHBUTTON | WS_TABSTOP, 224, 252, 220, 32, IDC_PROJECT_LINK);
-	AddControl(m_hwnd, L"BUTTON", L"Reset to defaults...", BS_PUSHBUTTON | WS_TABSTOP, 224, 312, 220, 32, IDC_RESET);
+	AddControl(m_hwnd, L"BUTTON", L"Open project on GitHub", BS_OWNERDRAW | WS_TABSTOP, 224, 252, 220, 32, IDC_PROJECT_LINK);
+	AddControl(m_hwnd, L"BUTTON", L"Reset to defaults...", BS_OWNERDRAW | WS_TABSTOP, 224, 312, 220, 32, IDC_RESET);
 
 	m_memoryLabel = AddControl(m_hwnd, L"STATIC", L"Memory: -- MB", SS_LEFT, 224, 0, 180, 24, IDC_MEMORY);
 	m_statusLabel = AddControl(m_hwnd, L"STATIC", L"Ready", SS_LEFT, 224, 0, 360, 24, IDC_STATUS);
-	AddControl(m_hwnd, L"BUTTON", L"&Apply", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_APPLY);
-	AddControl(m_hwnd, L"BUTTON", L"&OK", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_SAVE);
-	AddControl(m_hwnd, L"BUTTON", L"&Cancel", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 92, 34, IDC_CANCEL);
+	AddControl(m_hwnd, L"BUTTON", L"&Apply", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 92, 34, IDC_APPLY);
+	AddControl(m_hwnd, L"BUTTON", L"&OK", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 92, 34, IDC_SAVE);
+	AddControl(m_hwnd, L"BUTTON", L"&Cancel", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 92, 34, IDC_CANCEL);
 
 	if (!m_videoPath || !m_webPath || !m_displayMode || !m_monitorList || !m_memoryLabel ||
 		!m_pauseButton || !m_statusLabel)
@@ -503,19 +513,101 @@ void SettingsWindow::ApplyWindowTheme()
 {
 	HIGHCONTRASTW highContrast = {};
 	highContrast.cbSize = sizeof(highContrast);
-	const bool highContrastEnabled =
+	m_highContrast =
 		SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
 		(highContrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
 
-	const BOOL darkMode = IsDarkModePreferred() && !highContrastEnabled;
+	m_darkMode = IsDarkModePreferred() && !m_highContrast;
+	const BOOL darkMode = m_darkMode ? TRUE : FALSE;
 	DwmSetWindowAttribute(m_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
 
-	if (!highContrastEnabled)
+	if (!m_highContrast)
 	{
 		const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
 		DwmSetWindowAttribute(m_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
 		const DWORD backdrop = 2;
 		DwmSetWindowAttribute(m_hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+	}
+	else
+	{
+		const DWORD backdrop = 1;
+		DwmSetWindowAttribute(m_hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+	}
+	UpdateThemeResources();
+}
+
+void SettingsWindow::UpdateThemeResources()
+{
+	DWORD colorization = 0;
+	BOOL opaqueBlend = FALSE;
+	if (SUCCEEDED(DwmGetColorizationColor(&colorization, &opaqueBlend)))
+	{
+		UNREFERENCED_PARAMETER(opaqueBlend);
+		m_accentColor = RGB(
+			(colorization >> 16) & 0xFF,
+			(colorization >> 8) & 0xFF,
+			colorization & 0xFF
+		);
+	}
+	else
+	{
+		m_accentColor = GetSysColor(COLOR_HOTLIGHT);
+	}
+
+	if (m_highContrast)
+	{
+		m_backgroundColor = GetSysColor(COLOR_WINDOW);
+		m_sidebarColor = GetSysColor(COLOR_3DFACE);
+		m_surfaceColor = GetSysColor(COLOR_WINDOW);
+		m_textColor = GetSysColor(COLOR_WINDOWTEXT);
+		m_mutedTextColor = m_textColor;
+		m_accentColor = GetSysColor(COLOR_HIGHLIGHT);
+		m_borderColor = GetSysColor(COLOR_WINDOWTEXT);
+	}
+	else if (m_darkMode)
+	{
+		m_backgroundColor = RGB(27, 28, 31);
+		m_sidebarColor = RGB(23, 24, 27);
+		m_surfaceColor = RGB(36, 38, 42);
+		m_textColor = RGB(240, 241, 243);
+		m_mutedTextColor = RGB(166, 170, 177);
+		m_borderColor = RGB(54, 57, 62);
+	}
+	else
+	{
+		m_backgroundColor = RGB(246, 247, 249);
+		m_sidebarColor = RGB(239, 241, 244);
+		m_surfaceColor = RGB(255, 255, 255);
+		m_textColor = RGB(34, 36, 40);
+		m_mutedTextColor = RGB(100, 106, 115);
+		m_borderColor = RGB(225, 228, 233);
+	}
+
+	const auto replaceBrush = [](HBRUSH& brush, COLORREF color, int fallbackColor)
+	{
+		if (brush && brush != GetSysColorBrush(fallbackColor))
+		{
+			DeleteObject(brush);
+		}
+		brush = CreateSolidBrush(color);
+		if (!brush)
+		{
+			brush = GetSysColorBrush(fallbackColor);
+		}
+	};
+	replaceBrush(m_backgroundBrush, m_backgroundColor, COLOR_WINDOW);
+	replaceBrush(m_sidebarBrush, m_sidebarColor, COLOR_3DFACE);
+	replaceBrush(m_surfaceBrush, m_surfaceColor, COLOR_WINDOW);
+
+	if (m_monitorList)
+	{
+		ListView_SetBkColor(m_monitorList, m_surfaceColor);
+		ListView_SetTextBkColor(m_monitorList, m_surfaceColor);
+		ListView_SetTextColor(m_monitorList, m_textColor);
+	}
+	if (m_hwnd)
+	{
+		InvalidateRect(m_hwnd, nullptr, TRUE);
 	}
 }
 
@@ -529,6 +621,16 @@ void SettingsWindow::RefreshFont()
 
 	HFONT previousFont = m_font;
 	m_font = font;
+	LOGFONTW headingDescription = {};
+	GetObjectW(m_font, sizeof(headingDescription), &headingDescription);
+	headingDescription.lfHeight = MulDiv(headingDescription.lfHeight, 13, 9);
+	headingDescription.lfWeight = FW_SEMIBOLD;
+	HFONT headingFont = CreateFontIndirectW(&headingDescription);
+	HFONT previousHeadingFont = m_headingFont;
+	if (headingFont)
+	{
+		m_headingFont = headingFont;
+	}
 	EnumChildWindows(
 		m_hwnd,
 		[](HWND control, LPARAM fontParameter) -> BOOL
@@ -538,9 +640,19 @@ void SettingsWindow::RefreshFont()
 		},
 		reinterpret_cast<LPARAM>(m_font)
 	);
+	if (m_headingFont)
+	{
+		SendMessageW(GetDlgItem(m_hwnd, IDC_PAGE_TITLE), WM_SETFONT, reinterpret_cast<WPARAM>(m_headingFont), TRUE);
+		SendMessageW(GetDlgItem(m_hwnd, 108), WM_SETFONT, reinterpret_cast<WPARAM>(m_headingFont), TRUE);
+		SendMessageW(GetDlgItem(m_hwnd, 109), WM_SETFONT, reinterpret_cast<WPARAM>(m_headingFont), TRUE);
+	}
 	if (previousFont)
 	{
 		DeleteObject(previousFont);
+	}
+	if (previousHeadingFont && headingFont)
+	{
+		DeleteObject(previousHeadingFont);
 	}
 }
 
@@ -550,7 +662,7 @@ void SettingsWindow::LayoutControls()
 	GetClientRect(m_hwnd, &client);
 	const int logicalWidth = MulDiv(client.right, 96, static_cast<int>(m_dpi));
 	const int logicalHeight = MulDiv(client.bottom, 96, static_cast<int>(m_dpi));
-	const int contentX = 224;
+	const int contentX = 240;
 	const int contentWidth = (std::max)(360, logicalWidth - contentX - 24);
 	const int footerY = (std::max)(560, logicalHeight - 60);
 	const int cardGap = 12;
@@ -573,47 +685,47 @@ void SettingsWindow::LayoutControls()
 		}
 	};
 
-	move(108, 24, 24, 170, 32);
-	move(IDC_NAV_WALLPAPER, 16, 84, 184, 48);
-	move(IDC_NAV_DISPLAY, 16, 140, 184, 48);
-	move(IDC_NAV_PERFORMANCE, 16, 196, 184, 48);
-	move(IDC_NAV_GENERAL, 16, 252, 184, 48);
-	move(IDC_PAGE_TITLE, contentX, 28, contentWidth, 32);
-	move(IDC_PAGE_DESCRIPTION, contentX, 64, contentWidth, 24);
+	move(108, 64, 24, 140, 36);
+	move(IDC_NAV_WALLPAPER, 16, 88, 184, 48);
+	move(IDC_NAV_DISPLAY, 16, 144, 184, 48);
+	move(IDC_NAV_PERFORMANCE, 16, 200, 184, 48);
+	move(IDC_NAV_GENERAL, 16, 256, 184, 48);
+	move(IDC_PAGE_TITLE, contentX, 32, contentWidth, 36);
+	move(IDC_PAGE_DESCRIPTION, contentX, 72, contentWidth, 24);
 
-	move(IDC_MODE_BALL, contentX, 112, cardWidth, 72);
-	move(IDC_VIDEO_MODE, contentX + cardWidth + cardGap, 112, cardWidth, 72);
-	move(IDC_WEB_MODE, contentX + (cardWidth + cardGap) * 2, 112, cardWidth, 72);
-	move(IDC_EMPTY_GUIDANCE, contentX, 196, contentWidth, 26);
-	move(101, contentX, 232, contentWidth, 24);
-	move(IDC_VIDEO_PATH, contentX, 260, contentWidth - 112, 30);
-	move(IDC_BROWSE_VIDEO, contentX + contentWidth - 100, 260, 100, 30);
-	move(IDC_PREVIEW_VIDEO, contentX + contentWidth - 100, 300, 100, 30);
-	move(IDC_VIDEO_ERROR, contentX, 340, contentWidth, 36);
-	move(104, contentX, 232, contentWidth, 24);
-	move(IDC_WEB_PATH, contentX, 260, contentWidth - 112, 30);
-	move(IDC_BROWSE_WEB, contentX + contentWidth - 100, 260, 100, 30);
-	move(IDC_WEB_ERROR, contentX, 300, contentWidth, 36);
+	move(IDC_MODE_BALL, contentX, 128, cardWidth, 88);
+	move(IDC_VIDEO_MODE, contentX + cardWidth + cardGap, 128, cardWidth, 88);
+	move(IDC_WEB_MODE, contentX + (cardWidth + cardGap) * 2, 128, cardWidth, 88);
+	move(IDC_EMPTY_GUIDANCE, contentX, 232, contentWidth, 26);
+	move(101, contentX, 268, contentWidth, 24);
+	move(IDC_VIDEO_PATH, contentX, 296, contentWidth - 112, 34);
+	move(IDC_BROWSE_VIDEO, contentX + contentWidth - 100, 296, 100, 34);
+	move(IDC_PREVIEW_VIDEO, contentX + contentWidth - 100, 340, 100, 34);
+	move(IDC_VIDEO_ERROR, contentX, 384, contentWidth, 36);
+	move(104, contentX, 268, contentWidth, 24);
+	move(IDC_WEB_PATH, contentX, 296, contentWidth - 112, 34);
+	move(IDC_BROWSE_WEB, contentX + contentWidth - 100, 296, 100, 34);
+	move(IDC_WEB_ERROR, contentX, 344, contentWidth, 36);
 
-	move(102, contentX, 112, 180, 24);
-	move(IDC_DISPLAY_MODE, contentX, 144, 200, 150);
-	move(IDC_DISPLAY_DESCRIPTION, contentX + 220, 144, contentWidth - 220, 44);
-	const int displayListY = 208;
+	move(102, contentX, 128, 180, 24);
+	move(IDC_DISPLAY_MODE, contentX, 160, 200, 150);
+	move(IDC_DISPLAY_DESCRIPTION, contentX + 220, 160, contentWidth - 220, 44);
+	const int displayListY = 224;
 	const int displayListHeight = (std::max)(120, footerY - displayListY - 112);
 	move(IDC_MONITOR_LIST, contentX, displayListY, contentWidth, displayListHeight);
 	move(IDC_MONITOR_VIDEO, contentX, displayListY + displayListHeight + 12, 300, 32);
 	move(IDC_DISPLAY_ERROR, contentX, displayListY + displayListHeight + 48, contentWidth, 32);
 
-	move(IDC_PAUSE_FULLSCREEN, contentX, 112, contentWidth, 32);
-	move(IDC_PAUSE_BATTERY, contentX, 156, contentWidth, 32);
-	move(IDC_MUTED, contentX, 200, contentWidth, 32);
-	move(IDC_TOGGLE_PAUSE, contentX, 260, 180, 32);
+	move(IDC_PAUSE_FULLSCREEN, contentX, 128, contentWidth, 36);
+	move(IDC_PAUSE_BATTERY, contentX, 176, contentWidth, 36);
+	move(IDC_MUTED, contentX, 224, contentWidth, 36);
+	move(IDC_TOGGLE_PAUSE, contentX, 288, 200, 36);
 
-	move(IDC_STARTUP, contentX, 112, contentWidth, 32);
-	move(109, contentX, 176, contentWidth, 28);
-	move(103, contentX, 212, contentWidth, 24);
-	move(IDC_PROJECT_LINK, contentX, 252, 240, 32);
-	move(IDC_RESET, contentX, 312, 240, 32);
+	move(IDC_STARTUP, contentX, 128, contentWidth, 36);
+	move(109, contentX, 200, contentWidth, 32);
+	move(103, contentX, 240, contentWidth, 24);
+	move(IDC_PROJECT_LINK, contentX, 280, 240, 36);
+	move(IDC_RESET, contentX, 344, 240, 36);
 
 	move(IDC_STATUS, contentX, footerY, contentWidth - 300, 28);
 	move(IDC_MEMORY, contentX + contentWidth - 290, footerY, 120, 28);
@@ -628,6 +740,254 @@ void SettingsWindow::LayoutControls()
 		ListView_SetColumnWidth(m_monitorList, 0, ScaleForDpi(firstColumn, m_dpi));
 		ListView_SetColumnWidth(m_monitorList, 1, ScaleForDpi(secondColumn, m_dpi));
 		ListView_SetColumnWidth(m_monitorList, 2, ScaleForDpi(contentWidth - firstColumn - secondColumn, m_dpi));
+	}
+}
+
+void SettingsWindow::DrawCustomButton(const DRAWITEMSTRUCT& drawItem) const
+{
+	const int width = drawItem.rcItem.right - drawItem.rcItem.left;
+	const int height = drawItem.rcItem.bottom - drawItem.rcItem.top;
+	if (width <= 0 || height <= 0)
+	{
+		return;
+	}
+
+	HDC target = drawItem.hDC;
+	HDC buffer = CreateCompatibleDC(target);
+	HBITMAP bitmap = buffer ? CreateCompatibleBitmap(target, width, height) : nullptr;
+	HGDIOBJ previousBitmap = bitmap ? SelectObject(buffer, bitmap) : nullptr;
+	HDC dc = bitmap ? buffer : target;
+	HGDIOBJ previousFont = GetCurrentObject(dc, OBJ_FONT);
+	const int originX = bitmap ? 0 : drawItem.rcItem.left;
+	const int originY = bitmap ? 0 : drawItem.rcItem.top;
+	const RECT bounds = { originX, originY, originX + width, originY + height };
+	const int id = static_cast<int>(drawItem.CtlID);
+	const bool navigation = id == IDC_NAV_WALLPAPER || id == IDC_NAV_DISPLAY ||
+		id == IDC_NAV_PERFORMANCE || id == IDC_NAV_GENERAL;
+	const bool card = id == IDC_MODE_BALL || id == IDC_VIDEO_MODE || id == IDC_WEB_MODE;
+	const bool primaryAction = id == IDC_APPLY || id == IDC_SAVE;
+
+	bool selected = false;
+	if (id == IDC_NAV_WALLPAPER) selected = m_activePage == Page::Wallpaper;
+	else if (id == IDC_NAV_DISPLAY) selected = m_activePage == Page::Display;
+	else if (id == IDC_NAV_PERFORMANCE) selected = m_activePage == Page::Performance;
+	else if (id == IDC_NAV_GENERAL) selected = m_activePage == Page::General;
+	else if (id == IDC_MODE_BALL) selected = m_wallpaperMode == WallpaperMode::Ball;
+	else if (id == IDC_VIDEO_MODE) selected = m_wallpaperMode == WallpaperMode::Video;
+	else if (id == IDC_WEB_MODE) selected = m_wallpaperMode == WallpaperMode::Web;
+
+	COLORREF fillColor = navigation ? m_sidebarColor : m_surfaceColor;
+	COLORREF textColor = m_textColor;
+	COLORREF borderColor = navigation ? m_sidebarColor : m_borderColor;
+	if (m_highContrast)
+	{
+		fillColor = selected || primaryAction ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOW);
+		textColor = selected || primaryAction ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT);
+		borderColor = selected || primaryAction ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_WINDOWTEXT);
+	}
+	else if (primaryAction)
+	{
+		fillColor = m_accentColor;
+		borderColor = m_accentColor;
+		const int brightness =
+			GetRValue(m_accentColor) * 299 +
+			GetGValue(m_accentColor) * 587 +
+			GetBValue(m_accentColor) * 114;
+		textColor = brightness > 150000 ? RGB(20, 22, 24) : RGB(255, 255, 255);
+	}
+	else if (selected)
+	{
+		fillColor = MixColors(m_accentColor, fillColor, navigation ? 12 : (m_darkMode ? 22 : 8));
+		textColor = navigation ? m_accentColor : m_textColor;
+		borderColor = card ? m_accentColor : fillColor;
+	}
+	else if (navigation)
+	{
+		textColor = m_mutedTextColor;
+	}
+	if ((drawItem.itemState & ODS_DISABLED) != 0)
+	{
+		if (m_highContrast)
+		{
+			fillColor = GetSysColor(COLOR_BTNFACE);
+			borderColor = GetSysColor(COLOR_GRAYTEXT);
+			textColor = GetSysColor(COLOR_GRAYTEXT);
+		}
+		else
+		{
+			fillColor = MixColors(m_surfaceColor, m_backgroundColor, 55);
+			borderColor = m_borderColor;
+			textColor = m_mutedTextColor;
+		}
+	}
+	if ((drawItem.itemState & ODS_SELECTED) != 0 && !m_highContrast)
+	{
+		fillColor = MixColors(m_accentColor, fillColor, 16);
+	}
+
+	SetBkMode(dc, TRANSPARENT);
+	FillRect(dc, &bounds, m_backgroundBrush);
+	HBRUSH fillBrush = CreateSolidBrush(fillColor);
+	HPEN borderPen = CreatePen(PS_SOLID, ScaleForDpi(selected ? 2 : 1, m_dpi), borderColor);
+	if (!fillBrush || !borderPen)
+	{
+		if (fillBrush)
+		{
+			DeleteObject(fillBrush);
+		}
+		if (borderPen)
+		{
+			DeleteObject(borderPen);
+		}
+		if (bitmap)
+		{
+			SelectObject(buffer, previousBitmap);
+			DeleteObject(bitmap);
+			DeleteDC(buffer);
+		}
+		LwLog(L"SettingsWindow: custom button drawing resources could not be allocated");
+		FillRect(target, &drawItem.rcItem, GetSysColorBrush(COLOR_BTNFACE));
+		return;
+	}
+	HGDIOBJ oldBrush = SelectObject(dc, fillBrush);
+	HGDIOBJ oldPen = SelectObject(dc, borderPen);
+	const int inset = navigation ? ScaleForDpi(2, m_dpi) : ScaleForDpi(1, m_dpi);
+	const int radius = ScaleForDpi(navigation ? 9 : 12, m_dpi);
+	RoundRect(
+		dc,
+		bounds.left + inset,
+		bounds.top + inset,
+		bounds.right - inset,
+		bounds.bottom - inset,
+		radius,
+		radius
+	);
+
+	if (navigation)
+	{
+		if (selected && !m_highContrast)
+		{
+			HBRUSH accentBrush = CreateSolidBrush(m_accentColor);
+			RECT accent = {
+				bounds.left + ScaleForDpi(2, m_dpi),
+				bounds.top + ScaleForDpi(10, m_dpi),
+				bounds.left + ScaleForDpi(5, m_dpi),
+				bounds.bottom - ScaleForDpi(10, m_dpi)
+			};
+			FillRect(dc, &accent, accentBrush);
+			DeleteObject(accentBrush);
+		}
+
+		wchar_t label[64] = {};
+		GetWindowTextW(drawItem.hwndItem, label, static_cast<int>(_countof(label)));
+		SetTextColor(dc, textColor);
+		SelectObject(dc, m_font);
+		RECT labelRect = bounds;
+		labelRect.left += ScaleForDpi(22, m_dpi);
+		labelRect.right -= ScaleForDpi(10, m_dpi);
+		DrawTextW(dc, label, -1, &labelRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX);
+	}
+	else if (card)
+	{
+		const int iconSize = ScaleForDpi(28, m_dpi);
+		const int iconLeft = bounds.left + ScaleForDpi(14, m_dpi);
+		const int iconTop = bounds.top + (height - iconSize) / 2;
+		HPEN iconPen = CreatePen(PS_SOLID, ScaleForDpi(2, m_dpi), selected ? m_accentColor : m_mutedTextColor);
+		HGDIOBJ previousIconPen = SelectObject(dc, iconPen);
+		HGDIOBJ previousIconBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+		if (id == IDC_MODE_BALL)
+		{
+			Ellipse(dc, iconLeft + ScaleForDpi(3, m_dpi), iconTop + ScaleForDpi(3, m_dpi),
+				iconLeft + iconSize - ScaleForDpi(3, m_dpi), iconTop + iconSize - ScaleForDpi(3, m_dpi));
+			Ellipse(dc, iconLeft + ScaleForDpi(10, m_dpi), iconTop + ScaleForDpi(10, m_dpi),
+				iconLeft + ScaleForDpi(18, m_dpi), iconTop + ScaleForDpi(18, m_dpi));
+		}
+		else if (id == IDC_VIDEO_MODE)
+		{
+			RoundRect(dc, iconLeft + ScaleForDpi(1, m_dpi), iconTop + ScaleForDpi(4, m_dpi),
+				iconLeft + iconSize - ScaleForDpi(1, m_dpi), iconTop + iconSize - ScaleForDpi(4, m_dpi),
+				ScaleForDpi(5, m_dpi), ScaleForDpi(5, m_dpi));
+			POINT play[] = {
+				{ iconLeft + ScaleForDpi(11, m_dpi), iconTop + ScaleForDpi(9, m_dpi) },
+				{ iconLeft + ScaleForDpi(11, m_dpi), iconTop + ScaleForDpi(19, m_dpi) },
+				{ iconLeft + ScaleForDpi(19, m_dpi), iconTop + ScaleForDpi(14, m_dpi) }
+			};
+			HBRUSH playBrush = CreateSolidBrush(selected ? m_accentColor : m_mutedTextColor);
+			SelectObject(dc, playBrush);
+			Polygon(dc, play, static_cast<int>(_countof(play)));
+			SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+			DeleteObject(playBrush);
+		}
+		else
+		{
+			Ellipse(dc, iconLeft + ScaleForDpi(2, m_dpi), iconTop + ScaleForDpi(2, m_dpi),
+				iconLeft + iconSize - ScaleForDpi(2, m_dpi), iconTop + iconSize - ScaleForDpi(2, m_dpi));
+			MoveToEx(dc, iconLeft + ScaleForDpi(3, m_dpi), iconTop + ScaleForDpi(14, m_dpi), nullptr);
+			LineTo(dc, iconLeft + iconSize - ScaleForDpi(3, m_dpi), iconTop + ScaleForDpi(14, m_dpi));
+			Ellipse(dc, iconLeft + ScaleForDpi(9, m_dpi), iconTop + ScaleForDpi(2, m_dpi),
+				iconLeft + ScaleForDpi(19, m_dpi), iconTop + iconSize - ScaleForDpi(2, m_dpi));
+		}
+		SelectObject(dc, previousIconBrush);
+		SelectObject(dc, previousIconPen);
+		DeleteObject(iconPen);
+
+		wchar_t label[96] = {};
+		GetWindowTextW(drawItem.hwndItem, label, static_cast<int>(_countof(label)));
+		const std::wstring fullText(label);
+		const size_t newline = fullText.find(L'\n');
+		const std::wstring title = fullText.substr(0, newline);
+		const std::wstring description = newline == std::wstring::npos ? L"" : fullText.substr(newline + 1);
+		RECT titleRect = bounds;
+		titleRect.left += ScaleForDpi(54, m_dpi);
+		titleRect.top += ScaleForDpi(19, m_dpi);
+		titleRect.right -= ScaleForDpi(8, m_dpi);
+		titleRect.bottom = titleRect.top + ScaleForDpi(24, m_dpi);
+		SetTextColor(dc, textColor);
+		SelectObject(dc, m_headingFont ? m_headingFont : m_font);
+		DrawTextW(dc, title.c_str(), -1, &titleRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX);
+
+		RECT descriptionRect = titleRect;
+		descriptionRect.top += ScaleForDpi(24, m_dpi);
+		descriptionRect.bottom = bounds.bottom - ScaleForDpi(8, m_dpi);
+		const COLORREF descriptionColor = m_highContrast
+			? (selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT))
+			: m_mutedTextColor;
+		SetTextColor(dc, (drawItem.itemState & ODS_DISABLED) != 0 ? textColor : descriptionColor);
+		SelectObject(dc, m_font);
+		DrawTextW(dc, description.c_str(), -1, &descriptionRect, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_HIDEPREFIX | DT_END_ELLIPSIS);
+	}
+	else
+	{
+		wchar_t label[128] = {};
+		GetWindowTextW(drawItem.hwndItem, label, static_cast<int>(_countof(label)));
+		SetTextColor(dc, textColor);
+		SelectObject(dc, m_font);
+		RECT labelRect = bounds;
+		InflateRect(&labelRect, -ScaleForDpi(8, m_dpi), -ScaleForDpi(2, m_dpi));
+		DrawTextW(dc, label, -1, &labelRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_HIDEPREFIX | DT_END_ELLIPSIS);
+	}
+
+	if ((drawItem.itemState & ODS_FOCUS) != 0)
+	{
+		RECT focusRect = bounds;
+		InflateRect(&focusRect, -ScaleForDpi(6, m_dpi), -ScaleForDpi(6, m_dpi));
+		DrawFocusRect(dc, &focusRect);
+	}
+
+	if (previousFont)
+	{
+		SelectObject(dc, previousFont);
+	}
+	SelectObject(dc, oldBrush);
+	SelectObject(dc, oldPen);
+	DeleteObject(fillBrush);
+	DeleteObject(borderPen);
+	if (bitmap)
+	{
+		BitBlt(target, drawItem.rcItem.left, drawItem.rcItem.top, width, height, dc, 0, 0, SRCCOPY);
+		SelectObject(buffer, previousBitmap);
+		DeleteObject(bitmap);
+		DeleteDC(buffer);
 	}
 }
 
@@ -648,10 +1008,10 @@ void SettingsWindow::ShowPage(Page page)
 		L"Startup and application information."
 	);
 
-	CheckDlgButton(m_hwnd, IDC_NAV_WALLPAPER, page == Page::Wallpaper ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_NAV_DISPLAY, page == Page::Display ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_NAV_PERFORMANCE, page == Page::Performance ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_NAV_GENERAL, page == Page::General ? BST_CHECKED : BST_UNCHECKED);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_NAV_WALLPAPER), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_NAV_DISPLAY), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_NAV_PERFORMANCE), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_NAV_GENERAL), nullptr, TRUE);
 
 	const auto show = [this](int id, bool visible)
 	{
@@ -698,10 +1058,25 @@ void SettingsWindow::ShowPage(Page page)
 	UpdateValidation();
 }
 
+void SettingsWindow::SetWallpaperMode(WallpaperMode mode)
+{
+	m_wallpaperMode = mode;
+	m_pendingSettings.useVideoMode = mode == WallpaperMode::Video;
+	m_pendingSettings.useWebMode = mode == WallpaperMode::Web;
+	CheckDlgButton(m_hwnd, IDC_MODE_BALL, mode == WallpaperMode::Ball ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, mode == WallpaperMode::Video ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, mode == WallpaperMode::Web ? BST_CHECKED : BST_UNCHECKED);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_MODE_BALL), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_VIDEO_MODE), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_WEB_MODE), nullptr, TRUE);
+	UpdateWallpaperFields();
+	UpdateDirtyState();
+}
+
 void SettingsWindow::UpdateWallpaperFields()
 {
-	const bool videoSelected = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
-	const bool webSelected = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
+	const bool videoSelected = m_wallpaperMode == WallpaperMode::Video;
+	const bool webSelected = m_wallpaperMode == WallpaperMode::Web;
 	const bool wallpaperPage = m_activePage == Page::Wallpaper;
 	const auto show = [this, wallpaperPage](int id, bool visible)
 	{
@@ -1046,13 +1421,15 @@ void SettingsWindow::PopulateControls(const AppSettings& settings)
 	CheckDlgButton(m_hwnd, IDC_MUTED, settings.muted ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_PAUSE_FULLSCREEN, settings.pauseOnFullscreen ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(m_hwnd, IDC_PAUSE_BATTERY, settings.pauseOnBattery ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, settings.useVideoMode && !settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_WEB_MODE, settings.useWebMode ? BST_CHECKED : BST_UNCHECKED);
-	CheckDlgButton(
-		m_hwnd,
-		IDC_MODE_BALL,
-		!settings.useVideoMode && !settings.useWebMode ? BST_CHECKED : BST_UNCHECKED
-	);
+	m_wallpaperMode = settings.useWebMode
+		? WallpaperMode::Web
+		: settings.useVideoMode ? WallpaperMode::Video : WallpaperMode::Ball;
+	CheckDlgButton(m_hwnd, IDC_MODE_BALL, m_wallpaperMode == WallpaperMode::Ball ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, m_wallpaperMode == WallpaperMode::Video ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(m_hwnd, IDC_WEB_MODE, m_wallpaperMode == WallpaperMode::Web ? BST_CHECKED : BST_UNCHECKED);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_MODE_BALL), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_VIDEO_MODE), nullptr, TRUE);
+	InvalidateRect(GetDlgItem(m_hwnd, IDC_WEB_MODE), nullptr, TRUE);
 
 	int selection = 1;
 	if (settings.displayMode == DisplayMode::Span)
@@ -1090,9 +1467,8 @@ bool SettingsWindow::ReadControls(AppSettings& settings)
 	settings.muted = IsDlgButtonChecked(m_hwnd, IDC_MUTED) == BST_CHECKED;
 	settings.pauseOnFullscreen = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_FULLSCREEN) == BST_CHECKED;
 	settings.pauseOnBattery = IsDlgButtonChecked(m_hwnd, IDC_PAUSE_BATTERY) == BST_CHECKED;
-	settings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
-	settings.useVideoMode = !settings.useWebMode &&
-		IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
+	settings.useWebMode = m_wallpaperMode == WallpaperMode::Web;
+	settings.useVideoMode = m_wallpaperMode == WallpaperMode::Video;
 
 	const LRESULT selection = SendMessageW(m_displayMode, CB_GETCURSEL, 0, 0);
 	settings.displayMode = selection == 0 ? DisplayMode::Span :
@@ -1180,13 +1556,7 @@ void SettingsWindow::BrowseVideoPath()
 	{
 		SetWindowTextW(m_videoPath, path.c_str());
 	}
-	m_pendingSettings.useVideoMode = true;
-	m_pendingSettings.useWebMode = false;
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
-	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-	UpdateWallpaperFields();
-	UpdateDirtyState();
+	SetWallpaperMode(WallpaperMode::Video);
 }
 
 void SettingsWindow::BrowseWebPackage()
@@ -1203,13 +1573,7 @@ void SettingsWindow::BrowseWebPackage()
 	}
 
 	SetWindowTextW(m_webPath, path.c_str());
-	m_pendingSettings.useWebMode = true;
-	m_pendingSettings.useVideoMode = false;
-	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_CHECKED);
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-	UpdateWallpaperFields();
-	UpdateDirtyState();
+	SetWallpaperMode(WallpaperMode::Web);
 }
 
 void SettingsWindow::ChooseMonitorVideo()
@@ -1237,15 +1601,9 @@ void SettingsWindow::ChooseMonitorVideo()
 		m_monitorPaths.resize(m_monitors.size());
 	}
 	m_monitorPaths[static_cast<size_t>(selected)] = path;
-	m_pendingSettings.useVideoMode = true;
-	m_pendingSettings.useWebMode = false;
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
-	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-	UpdateWallpaperFields();
+	SetWallpaperMode(WallpaperMode::Video);
 	UpdateMonitorRows();
 	ListView_SetItemState(m_monitorList, selected, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-	UpdateDirtyState();
 }
 
 void SettingsWindow::PreviewVideo()
@@ -1258,10 +1616,7 @@ void SettingsWindow::PreviewVideo()
 	}
 	preview.useVideoMode = true;
 	preview.useWebMode = false;
-	CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
-	CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-	CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-	UpdateWallpaperFields();
+	SetWallpaperMode(WallpaperMode::Video);
 	SetWindowTextW(m_videoPath, preview.videoPath.c_str());
 
 	std::wstring error;
@@ -1502,6 +1857,38 @@ LRESULT CALLBACK SettingsWindow::ControlSubclassProc(
 	DWORD_PTR referenceData)
 {
 	auto* self = reinterpret_cast<SettingsWindow*>(referenceData);
+	if (message == WM_PAINT && self)
+	{
+		const int id = GetDlgCtrlID(hwnd);
+		if (id == IDC_MODE_BALL || id == IDC_VIDEO_MODE || id == IDC_WEB_MODE)
+		{
+			PAINTSTRUCT paint = {};
+			HDC dc = BeginPaint(hwnd, &paint);
+			RECT client = {};
+			GetClientRect(hwnd, &client);
+			DRAWITEMSTRUCT drawItem = {};
+			drawItem.CtlType = ODT_BUTTON;
+			drawItem.CtlID = static_cast<UINT>(id);
+			drawItem.hwndItem = hwnd;
+			drawItem.hDC = dc;
+			drawItem.rcItem = client;
+			if (!IsWindowEnabled(hwnd))
+			{
+				drawItem.itemState |= ODS_DISABLED;
+			}
+			if (GetFocus() == hwnd)
+			{
+				drawItem.itemState |= ODS_FOCUS;
+			}
+			if ((SendMessageW(hwnd, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0)
+			{
+				drawItem.itemState |= ODS_SELECTED;
+			}
+			self->DrawCustomButton(drawItem);
+			EndPaint(hwnd, &paint);
+			return 0;
+		}
+	}
 	if (message == WM_KEYDOWN && self)
 	{
 		if (wParam == VK_TAB)
@@ -1559,11 +1946,11 @@ LRESULT CALLBACK SettingsWindow::ControlSubclassProc(
 		case L'B':
 			if (self->m_activePage == Page::Wallpaper)
 			{
-				if (IsDlgButtonChecked(self->m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED)
+				if (self->m_wallpaperMode == WallpaperMode::Video)
 				{
 					self->BrowseVideoPath();
 				}
-				else if (IsDlgButtonChecked(self->m_hwnd, IDC_WEB_MODE) == BST_CHECKED)
+				else if (self->m_wallpaperMode == WallpaperMode::Web)
 				{
 					self->BrowseWebPackage();
 				}
@@ -1577,28 +1964,20 @@ LRESULT CALLBACK SettingsWindow::ControlSubclassProc(
 		case L'V':
 			if (self->m_activePage == Page::Wallpaper)
 			{
-				CheckDlgButton(self->m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
-				CheckDlgButton(self->m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-				CheckDlgButton(self->m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-				self->UpdateWallpaperFields();
-				self->UpdateDirtyState();
+				self->SetWallpaperMode(WallpaperMode::Video);
 				return 0;
 			}
 			break;
 		case L'P':
 			if (self->m_activePage == Page::Wallpaper)
 			{
-				CheckDlgButton(self->m_hwnd, IDC_WEB_MODE, BST_CHECKED);
-				CheckDlgButton(self->m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
-				CheckDlgButton(self->m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
-				self->UpdateWallpaperFields();
-				self->UpdateDirtyState();
+				self->SetWallpaperMode(WallpaperMode::Web);
 				return 0;
 			}
 			break;
 		case L'R':
 			if (self->m_activePage == Page::Wallpaper &&
-				IsDlgButtonChecked(self->m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED)
+				self->m_wallpaperMode == WallpaperMode::Video)
 			{
 				self->PreviewVideo();
 				return 0;
@@ -1653,6 +2032,118 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		}
 		ApplyWindowTheme();
 		return CreateControls() ? 0 : -1;
+
+	case WM_ERASEBKGND:
+	{
+		RECT client = {};
+		GetClientRect(m_hwnd, &client);
+		FillRect(reinterpret_cast<HDC>(wParam), &client, m_backgroundBrush);
+		return 1;
+	}
+
+	case WM_PAINT:
+	{
+		PAINTSTRUCT paint = {};
+		HDC dc = BeginPaint(m_hwnd, &paint);
+		RECT client = {};
+		GetClientRect(m_hwnd, &client);
+		FillRect(dc, &client, m_backgroundBrush);
+
+		RECT sidebar = client;
+		sidebar.right = ScaleForDpi(216, m_dpi);
+		FillRect(dc, &sidebar, m_sidebarBrush);
+		HPEN dividerPen = CreatePen(PS_SOLID, 1, m_borderColor);
+		if (dividerPen)
+		{
+			HGDIOBJ previousPen = SelectObject(dc, dividerPen);
+			MoveToEx(dc, sidebar.right, 0, nullptr);
+			LineTo(dc, sidebar.right, client.bottom);
+			const int footerY = (std::max)(
+				ScaleForDpi(560, m_dpi),
+				static_cast<int>(client.bottom) - ScaleForDpi(60, m_dpi)
+			);
+			MoveToEx(dc, ScaleForDpi(240, m_dpi), footerY - ScaleForDpi(12, m_dpi), nullptr);
+			LineTo(dc, client.right - ScaleForDpi(24, m_dpi), footerY - ScaleForDpi(12, m_dpi));
+			SelectObject(dc, previousPen);
+			DeleteObject(dividerPen);
+		}
+
+		HICON appIcon = LoadIconW(m_instance, MAKEINTRESOURCEW(IDI_APP_ICON));
+		if (appIcon)
+		{
+			const int iconSize = ScaleForDpi(32, m_dpi);
+			DrawIconEx(
+				dc,
+				ScaleForDpi(20, m_dpi),
+				ScaleForDpi(24, m_dpi),
+				appIcon,
+				iconSize,
+				iconSize,
+				0,
+				nullptr,
+				DI_NORMAL
+			);
+		}
+		EndPaint(m_hwnd, &paint);
+		return 0;
+	}
+
+	case WM_DRAWITEM:
+	{
+		const auto* drawItem = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+		if (drawItem && drawItem->CtlType == ODT_BUTTON)
+		{
+			DrawCustomButton(*drawItem);
+			return TRUE;
+		}
+		break;
+	}
+
+	case WM_CTLCOLORSTATIC:
+	{
+		HDC dc = reinterpret_cast<HDC>(wParam);
+		const HWND control = reinterpret_cast<HWND>(lParam);
+		const int id = GetDlgCtrlID(control);
+		COLORREF color = m_textColor;
+		if (id == IDC_PAGE_DESCRIPTION || id == IDC_EMPTY_GUIDANCE ||
+			id == IDC_DISPLAY_DESCRIPTION || id == IDC_MEMORY || id == 103)
+		{
+			color = m_mutedTextColor;
+		}
+		SetTextColor(dc, color);
+		SetBkMode(dc, TRANSPARENT);
+		return reinterpret_cast<LRESULT>(m_backgroundBrush);
+	}
+
+	case WM_CTLCOLORBTN:
+	{
+		HDC dc = reinterpret_cast<HDC>(wParam);
+		SetTextColor(dc, m_textColor);
+		SetBkMode(dc, TRANSPARENT);
+		return reinterpret_cast<LRESULT>(m_backgroundBrush);
+	}
+
+	case WM_CTLCOLOREDIT:
+	case WM_CTLCOLORLISTBOX:
+	{
+		HDC dc = reinterpret_cast<HDC>(wParam);
+		SetTextColor(dc, m_textColor);
+		SetBkColor(dc, m_surfaceColor);
+		return reinterpret_cast<LRESULT>(m_surfaceBrush);
+	}
+
+	case WM_KEYDOWN:
+		if (wParam == VK_RETURN)
+		{
+			SaveAndClose();
+			return 0;
+		}
+		if (wParam == VK_ESCAPE)
+		{
+			CancelAndClose();
+			return 0;
+		}
+		break;
 
 	case WM_SIZE:
 		LayoutControls();
@@ -1741,10 +2232,10 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		case IDC_WEB_MODE:
 			if (HIWORD(wParam) == BN_CLICKED)
 			{
-				m_pendingSettings.useVideoMode = IsDlgButtonChecked(m_hwnd, IDC_VIDEO_MODE) == BST_CHECKED;
-				m_pendingSettings.useWebMode = IsDlgButtonChecked(m_hwnd, IDC_WEB_MODE) == BST_CHECKED;
-				UpdateWallpaperFields();
-				UpdateDirtyState();
+				const WallpaperMode mode = LOWORD(wParam) == IDC_VIDEO_MODE
+					? WallpaperMode::Video
+					: LOWORD(wParam) == IDC_WEB_MODE ? WallpaperMode::Web : WallpaperMode::Ball;
+				SetWallpaperMode(mode);
 			}
 			return 0;
 		case IDC_PROJECT_LINK:
@@ -1859,9 +2350,7 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
 		{
 			SetWindowTextW(m_webPath, path.c_str());
-			CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_CHECKED);
-			CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_UNCHECKED);
-			CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+			SetWallpaperMode(WallpaperMode::Web);
 		}
 		else
 		{
@@ -1879,11 +2368,8 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 				return 0;
 			}
 			SetWindowTextW(m_videoPath, path.c_str());
-			CheckDlgButton(m_hwnd, IDC_VIDEO_MODE, BST_CHECKED);
-			CheckDlgButton(m_hwnd, IDC_WEB_MODE, BST_UNCHECKED);
-			CheckDlgButton(m_hwnd, IDC_MODE_BALL, BST_UNCHECKED);
+			SetWallpaperMode(WallpaperMode::Video);
 		}
-		UpdateWallpaperFields();
 		UpdateDirtyState();
 		return 0;
 	}
@@ -1908,6 +2394,26 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
 		{
 			DeleteObject(m_font);
 			m_font = nullptr;
+		}
+		if (m_headingFont)
+		{
+			DeleteObject(m_headingFont);
+			m_headingFont = nullptr;
+		}
+		if (m_backgroundBrush && m_backgroundBrush != GetSysColorBrush(COLOR_WINDOW))
+		{
+			DeleteObject(m_backgroundBrush);
+			m_backgroundBrush = nullptr;
+		}
+		if (m_sidebarBrush && m_sidebarBrush != GetSysColorBrush(COLOR_3DFACE))
+		{
+			DeleteObject(m_sidebarBrush);
+			m_sidebarBrush = nullptr;
+		}
+		if (m_surfaceBrush && m_surfaceBrush != GetSysColorBrush(COLOR_WINDOW))
+		{
+			DeleteObject(m_surfaceBrush);
+			m_surfaceBrush = nullptr;
 		}
 		return DefWindowProcW(destroyedWindow, message, wParam, lParam);
 	}
