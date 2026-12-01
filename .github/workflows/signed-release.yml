@@ -65,16 +65,28 @@ jobs:
             throw 'The downloaded WebView2 bootstrapper does not have a valid Microsoft signature.'
           }
 
+      - name: Decode signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            throw 'Add WINDOWS_PFX_BASE64 to the repository Actions secrets.'
+          }
+
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'publisher-certificate.pfx'
+          $pfxBytes = [Convert]::FromBase64String(($env:WINDOWS_PFX_BASE64 -replace '\s', ''))
+          [IO.File]::WriteAllBytes($certificatePath, $pfxBytes)
+          [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
+
       - name: Sign executable and build installer
         shell: pwsh
         env:
-          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
-          WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
           SIGNING_TIMESTAMP_URL: ${{ vars.SIGNING_TIMESTAMP_URL }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_PFX_BASE64) -or
-              [string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_PFX_PASSWORD)) {
-            throw 'Add WINDOWS_CODESIGN_PFX_BASE64 and WINDOWS_CODESIGN_PFX_PASSWORD to the repository Actions secrets.'
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_PASSWORD)) {
+            throw 'Add WINDOWS_PFX_PASSWORD to the repository Actions secrets.'
           }
 
           $kitBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
@@ -87,51 +99,42 @@ jobs:
           }
 
           $certificatePath = Join-Path $env:RUNNER_TEMP 'publisher-certificate.pfx'
-          try {
-            $pfxBytes = [Convert]::FromBase64String(($env:WINDOWS_CODESIGN_PFX_BASE64 -replace '\s', ''))
-            [IO.File]::WriteAllBytes($certificatePath, $pfxBytes)
-            [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
-
-            $timestampUrl = $env:SIGNING_TIMESTAMP_URL
-            if ([string]::IsNullOrWhiteSpace($timestampUrl)) {
-              $timestampUrl = 'http://timestamp.digicert.com'
-            }
-
-            $executable = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP.exe'
-            & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_CODESIGN_PFX_PASSWORD $executable
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signing the application failed with exit code $LASTEXITCODE."
-            }
-            & $signtool verify /pa /all /v $executable
-            if ($LASTEXITCODE -ne 0) {
-              throw 'The application signature did not verify.'
-            }
-
-            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-            if (-not (Test-Path $iscc)) {
-              throw 'Inno Setup 6 compiler was not found on the runner.'
-            }
-            & $iscc "/DAppVersion=$env:APP_VERSION" 'installer\LiveWallpaperMVP.iss'
-            if ($LASTEXITCODE -ne 0) {
-              throw "Inno Setup failed with exit code $LASTEXITCODE."
-            }
-
-            $installer = Join-Path $env:GITHUB_WORKSPACE "dist\LiveWallpaperMVP-$env:APP_VERSION-win-x64-setup.exe"
-            & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_CODESIGN_PFX_PASSWORD $installer
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signing the installer failed with exit code $LASTEXITCODE."
-            }
-            & $signtool verify /pa /all /v $installer
-            if ($LASTEXITCODE -ne 0) {
-              throw 'The installer signature did not verify.'
-            }
+          if (-not (Test-Path $certificatePath)) {
+            throw 'The temporary signing certificate was not created.'
           }
-          finally {
-            if (Test-Path $certificatePath) {
-              Remove-Item -LiteralPath $certificatePath -Force
-            }
-            Remove-Item Env:\WINDOWS_CODESIGN_PFX_BASE64 -ErrorAction SilentlyContinue
-            Remove-Item Env:\WINDOWS_CODESIGN_PFX_PASSWORD -ErrorAction SilentlyContinue
+
+          $timestampUrl = $env:SIGNING_TIMESTAMP_URL
+          if ([string]::IsNullOrWhiteSpace($timestampUrl)) {
+            $timestampUrl = 'http://timestamp.digicert.com'
+          }
+
+          $executable = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP.exe'
+          & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_PFX_PASSWORD $executable
+          if ($LASTEXITCODE -ne 0) {
+            throw "Signing the application failed with exit code $LASTEXITCODE."
+          }
+          & $signtool verify /pa /all /v $executable
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The application signature did not verify.'
+          }
+
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            throw 'Inno Setup 6 compiler was not found on the runner.'
+          }
+          & $iscc "/DAppVersion=$env:APP_VERSION" 'installer\LiveWallpaperMVP.iss'
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed with exit code $LASTEXITCODE."
+          }
+
+          $installer = Join-Path $env:GITHUB_WORKSPACE "dist\LiveWallpaperMVP-$env:APP_VERSION-win-x64-setup.exe"
+          & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_PFX_PASSWORD $installer
+          if ($LASTEXITCODE -ne 0) {
+            throw "Signing the installer failed with exit code $LASTEXITCODE."
+          }
+          & $signtool verify /pa /all /v $installer
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The installer signature did not verify.'
           }
 
           $notes = @(
@@ -144,6 +147,15 @@ jobs:
           )
           $notesPath = Join-Path $env:GITHUB_WORKSPACE 'dist\release-notes.md'
           Set-Content -Path $notesPath -Value ($notes -join "`n") -Encoding utf8
+
+      - name: Remove temporary signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'publisher-certificate.pfx'
+          if (Test-Path $certificatePath) {
+            Remove-Item -LiteralPath $certificatePath -Force
+          }
 
       - name: Publish signed release
         shell: pwsh
