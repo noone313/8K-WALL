@@ -1,0 +1,163 @@
+name: Signed Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build application
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release tag must use vMAJOR.MINOR.PATCH, got: $env:GITHUB_REF_NAME"
+          }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+
+          $distDir = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' |
+            Select-Object -First 1
+          if (-not $msbuild) {
+            throw 'MSBuild was not found on the Windows runner.'
+          }
+
+          $buildArgs = @(
+            'LiveWallpaperMVP.vcxproj',
+            '/restore',
+            '/p:Configuration=Release',
+            '/p:Platform=x64',
+            '/p:PlatformToolset=v143',
+            '/p:TargetName=LiveWallpaperMVP',
+            "/p:OutDir=$distDir\"
+          )
+          & $msbuild @buildArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSBuild failed with exit code $LASTEXITCODE."
+          }
+
+      - name: Download and verify WebView2 bootstrapper
+        shell: pwsh
+        run: |
+          $bootstrapper = Join-Path $env:GITHUB_WORKSPACE 'dist\MicrosoftEdgeWebView2Setup.exe'
+          Invoke-WebRequest `
+            -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' `
+            -OutFile $bootstrapper
+
+          $signature = Get-AuthenticodeSignature -FilePath $bootstrapper
+          if ($signature.Status.ToString() -ne 'Valid' -or
+              $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'The downloaded WebView2 bootstrapper does not have a valid Microsoft signature.'
+          }
+
+      - name: Sign executable and build installer
+        shell: pwsh
+        env:
+          WINDOWS_CODESIGN_PFX_BASE64: ${{ secrets.WINDOWS_CODESIGN_PFX_BASE64 }}
+          WINDOWS_CODESIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_CODESIGN_PFX_PASSWORD }}
+          SIGNING_TIMESTAMP_URL: ${{ vars.SIGNING_TIMESTAMP_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_PFX_BASE64) -or
+              [string]::IsNullOrWhiteSpace($env:WINDOWS_CODESIGN_PFX_PASSWORD)) {
+            throw 'Add WINDOWS_CODESIGN_PFX_BASE64 and WINDOWS_CODESIGN_PFX_PASSWORD to the repository Actions secrets.'
+          }
+
+          $kitBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signtool = Get-ChildItem -Path $kitBin -Filter signtool.exe -Recurse |
+            Where-Object { $_.DirectoryName -match '\\x64$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            throw 'SignTool was not found in the Windows SDK.'
+          }
+
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'publisher-certificate.pfx'
+          try {
+            $pfxBytes = [Convert]::FromBase64String(($env:WINDOWS_CODESIGN_PFX_BASE64 -replace '\s', ''))
+            [IO.File]::WriteAllBytes($certificatePath, $pfxBytes)
+            [Array]::Clear($pfxBytes, 0, $pfxBytes.Length)
+
+            $timestampUrl = $env:SIGNING_TIMESTAMP_URL
+            if ([string]::IsNullOrWhiteSpace($timestampUrl)) {
+              $timestampUrl = 'http://timestamp.digicert.com'
+            }
+
+            $executable = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP.exe'
+            & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_CODESIGN_PFX_PASSWORD $executable
+            if ($LASTEXITCODE -ne 0) {
+              throw "Signing the application failed with exit code $LASTEXITCODE."
+            }
+            & $signtool verify /pa /all /v $executable
+            if ($LASTEXITCODE -ne 0) {
+              throw 'The application signature did not verify.'
+            }
+
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+            if (-not (Test-Path $iscc)) {
+              throw 'Inno Setup 6 compiler was not found on the runner.'
+            }
+            & $iscc "/DAppVersion=$env:APP_VERSION" 'installer\LiveWallpaperMVP.iss'
+            if ($LASTEXITCODE -ne 0) {
+              throw "Inno Setup failed with exit code $LASTEXITCODE."
+            }
+
+            $installer = Join-Path $env:GITHUB_WORKSPACE "dist\LiveWallpaperMVP-$env:APP_VERSION-win-x64-setup.exe"
+            & $signtool sign /fd SHA256 /tr $timestampUrl /td SHA256 /f $certificatePath /p $env:WINDOWS_CODESIGN_PFX_PASSWORD $installer
+            if ($LASTEXITCODE -ne 0) {
+              throw "Signing the installer failed with exit code $LASTEXITCODE."
+            }
+            & $signtool verify /pa /all /v $installer
+            if ($LASTEXITCODE -ne 0) {
+              throw 'The installer signature did not verify.'
+            }
+          }
+          finally {
+            if (Test-Path $certificatePath) {
+              Remove-Item -LiteralPath $certificatePath -Force
+            }
+            Remove-Item Env:\WINDOWS_CODESIGN_PFX_BASE64 -ErrorAction SilentlyContinue
+            Remove-Item Env:\WINDOWS_CODESIGN_PFX_PASSWORD -ErrorAction SilentlyContinue
+          }
+
+          $notes = @(
+            '## Installation'
+            'Download the signed setup EXE below and run it. The installer uses a per-user writable location.'
+            ''
+            '## Requirements'
+            '- Windows 10 or later, x64.'
+            '- The installer installs the Microsoft Edge WebView2 Runtime if it is missing; internet access is required for that step.'
+          )
+          $notesPath = Join-Path $env:GITHUB_WORKSPACE 'dist\release-notes.md'
+          Set-Content -Path $notesPath -Value ($notes -join "`n") -Encoding utf8
+
+      - name: Publish signed release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:APP_VERSION
+          $executable = Join-Path $env:GITHUB_WORKSPACE 'dist\LiveWallpaperMVP.exe'
+          $installer = Join-Path $env:GITHUB_WORKSPACE "dist\LiveWallpaperMVP-$version-win-x64-setup.exe"
+          $notes = Join-Path $env:GITHUB_WORKSPACE 'dist\release-notes.md'
+          gh release create $env:GITHUB_REF_NAME $executable $installer `
+            --title "LiveWallpaperMVP $version" `
+            --notes-file $notes `
+            --verify-tag
+          if ($LASTEXITCODE -ne 0) {
+            throw "Creating the GitHub release failed with exit code $LASTEXITCODE."
+          }

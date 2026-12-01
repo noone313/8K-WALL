@@ -368,3 +368,15 @@ FodyWeavers.xsd
 /settings.json
 /LICENSE.txt
 /assets/background.mp4
+
+# Code-signing private keys and generated release packages
+*.pfx
+*.p12
+*.pvk
+*.key
+*.snk
+*.pem
+/certificates/
+/signing/
+/dist/
+*.msi
