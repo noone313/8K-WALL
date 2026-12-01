@@ -76,6 +76,7 @@ private:
 
     void AddTrayIcon();
     void RemoveTrayIcon();
+    void UpdateTrayTooltip();
     void ShowTrayContextMenu();
     bool PromptForVideoFile(std::wstring& outPath) const;
 
