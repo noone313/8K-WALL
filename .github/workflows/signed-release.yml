@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-2022
+    runs-on: windows-2025
 
     steps:
       - name: Check out source
@@ -42,8 +42,6 @@ jobs:
             '/restore',
             '/p:Configuration=Release',
             '/p:Platform=x64',
-            '/p:PlatformToolset=v143',
-            '/p:TargetFramework=native',
             '/p:TargetName=LiveWallpaperMVP',
             "/p:OutDir=$distDir\"
           )
